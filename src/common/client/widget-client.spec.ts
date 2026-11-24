@@ -82,3 +82,12 @@ describe('widget-client multisearch dispatch', () => {
     expect(c.multi).not.toHaveBeenCalled();
   });
 });
+
+describe('widget-client inspectDocked', () => {
+  it('reports no docked panel until a widget provides an inspector', () => {
+    const config = { appSettings: { appKey: 'k', placementId: '1' }, callbacks: {}, disableAnalytics: true } as unknown as WidgetConfig;
+    const client = getWidgetClient(config, 'wigmix_test', 'VERSION', () => ({ setKeys: jest.fn() } as Partial<ViSearchClient> as ViSearchClient));
+    expect(client.inspectDocked()).toEqual({ dockedActive: false });
+  });
+});
+

@@ -26,11 +26,19 @@ export const DEFAULT_LINK_OPTIONS: LinkOptions = {
 
 const normalizeProtocol = (protocol: string): string => protocol.trim().toLowerCase().replace(/:$/, '');
 
-export const resolveLinkOptions = (customizations: WidgetConfig['customizations'], darkMode: boolean): LinkOptions => {
+// `forceNewTab` is the docked `newtab` navigation mode: links open in a new tab even when links.openInNewTab is off.
+// `sameTabByDefault` is the docked `callback` mode: the host's router navigates this tab, so links default to the same tab
+// unless links.openInNewTab is set explicitly.
+export const resolveLinkOptions = (
+  customizations: WidgetConfig['customizations'],
+  darkMode: boolean,
+  forceNewTab = false,
+  sameTabByDefault = false,
+): LinkOptions => {
   const links = customizations.chatbot?.links;
   return {
     enabled: links?.enabled ?? DEFAULT_LINK_OPTIONS.enabled,
-    openInNewTab: links?.openInNewTab ?? DEFAULT_LINK_OPTIONS.openInNewTab,
+    openInNewTab: forceNewTab || (links?.openInNewTab ?? (sameTabByDefault ? false : DEFAULT_LINK_OPTIONS.openInNewTab)),
     allowedProtocols: (links?.allowedProtocols ?? DEFAULT_LINK_OPTIONS.allowedProtocols).map(normalizeProtocol),
     allowRelative: links?.allowRelative ?? DEFAULT_LINK_OPTIONS.allowRelative,
     underline: links?.underline ?? DEFAULT_LINK_OPTIONS.underline,

@@ -9,6 +9,8 @@ interface ResultLogicProps {
   trackingMeta: Record<string, any>;
   index: number;
   onProductClick?: (result: ProcessedProduct, productTrackingMeta: Record<string, any>, productUrl: string) => void;
+  // Docked `callback` navigation: returns true when the host claimed the navigation. Only consulted when onProductClick is not defined.
+  navigate?: (event: MouseEvent, productUrl: string, result: ProcessedProduct, productTrackingMeta: Record<string, any>) => boolean;
   result: ProcessedProduct;
 }
 
@@ -18,6 +20,7 @@ const ResultLogicImpl = ({
   trackingMeta,
   index,
   onProductClick,
+  navigate,
   result,
 }: ResultLogicProps): ResultLogic => {
   const placementId = widgetClient.placementId;
@@ -46,6 +49,9 @@ const ResultLogicImpl = ({
       event.stopPropagation();
       event.preventDefault();
       onProductClick(result, productTrackingMeta, productUrl);
+    } else if (navigate && navigate(event.nativeEvent ?? event, productUrl, result, productTrackingMeta)) {
+      event.stopPropagation();
+      event.preventDefault();
     }
   };
 

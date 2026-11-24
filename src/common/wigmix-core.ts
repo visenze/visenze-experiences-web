@@ -387,6 +387,35 @@ export interface WidgetClient {
    * @since 1.0.37
    */
   openWithMessage: (message: string, nextSteps?: string[], options?: { newChat?: boolean }) => void;
+  /**
+   * Describes the docked assistant right now, for checking a docked-mode setup from the browser console. Returns
+   * `{ dockedActive: false }` when no docked panel is open (or the widget has no docked mode).
+   *
+   * @since 1.0.44
+   */
+  inspectDocked: () => DockInspection;
+}
+
+/**
+ * What `WidgetClient.inspectDocked()` reports.
+ *
+ * @since 1.0.44
+ */
+export interface DockInspection {
+  /** Whether the assistant is open as a docked panel (not the modal). */
+  dockedActive: boolean;
+  /** The navigation mode in effect (`customizations.popup.dockedNavigation`). */
+  mode?: DockedNavigationMode;
+  /** `pushed`: the page was offset to make room. `overlay`: the panel sits over the page. */
+  layout?: 'pushed' | 'overlay';
+  /** The configured `customizations.popup.pushSelector`, if any. */
+  pushSelector?: string;
+  /** Whether `pushSelector` matches an element on the page (true when none is configured). */
+  pushSelectorMatched?: boolean;
+  /** Whether the page offset is currently applied. */
+  offsetHolding?: boolean;
+  /** Configuration problems that leave the chosen mode without effect. */
+  warnings?: string[];
 }
 
 type ViewportType = 'mobile' | 'tablet' | 'desktop';
@@ -719,6 +748,36 @@ export interface AddToCartOptions {
   fields: AddToCartOptionField[];
 }
 
+/**
+ * How the docked shopping assistant handles a link the visitor follows (product card or chat link).
+ *
+ * @since 1.0.44
+ */
+export type DockedNavigationMode = 'reload' | 'callback' | 'newtab';
+
+/**
+ * Where a navigation request came from.
+ *
+ * @since 1.0.44
+ */
+export type NavigateSource = 'product-card' | 'chat-link';
+
+/**
+ * What `callbacks.onNavigate` receives when the visitor follows a link.
+ *
+ * @since 1.0.44
+ */
+export interface NavigateRequest {
+  /** The destination, already decorated with tracking parameters. */
+  url: string;
+  source: NavigateSource;
+  /** The product that was clicked. Only set for `source: 'product-card'`. */
+  product?: Record<string, any>;
+  /** Tracking metadata of the click. Only set for `source: 'product-card'`. */
+  trackingMeta?: Record<string, any>;
+  event: MouseEvent;
+}
+
 export interface WidgetConfig {
   /**
    * Search/Recommendation API- and tracking-related settings.
@@ -941,6 +1000,33 @@ export interface WidgetConfig {
      * @since 1.0.0
      */
     onProductClick?: (productDetails: Record<string, any>, trackingMeta: Record<string, any>, productUrl: string) => void;
+    /**
+     * Fires when the visitor follows a link in the docked shopping assistant, so the host page can handle the
+     * navigation itself (for example with its client-side router) and keep the assistant docked.
+     *
+     * Only called when `customizations.popup.dockedNavigation` is `'callback'` and the panel is docked.
+     * Tracking events are always sent first. Cmd/ctrl/shift/alt clicks and non-primary clicks never reach this
+     * callback, so they keep opening a new tab as usual.
+     *
+     * Return exactly `true` to claim the navigation; the widget then does nothing further. Any other return value
+     * (including nothing), or a throw, lets the browser navigate normally. This means a handler that calls
+     * `router.push(url)` MUST `return true;`, or the visitor navigates twice. The return value is read synchronously,
+     * so do any async work after returning.
+     *
+     * For product cards, `callbacks.onProductClick` still takes precedence when it is defined.
+     *
+     * ```ts
+     * onNavigate: ({ url }) => {
+     *   router.push(url);
+     *   return true;
+     * },
+     * ```
+     *
+     * @since 1.0.44
+     */
+    // `void` so a handler that returns nothing type-checks; only an exact `true` claims the navigation.
+    // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
+    onNavigate?: (request: NavigateRequest) => boolean | void;
     /**
      * Fires whenever response from a search/recommendation API result is returned.
      *
@@ -1190,6 +1276,18 @@ export interface WidgetConfig {
        * @since 1.0.43
        */
       displayMode?: 'modal' | 'docked';
+      /**
+       * How links followed inside the docked assistant (product cards and chat links) are handled, so the panel can
+       * stay docked while the page changes. Applies to `displayMode: 'docked'` only. Defaults to `'reload'`.
+       *
+       * - `reload`: links navigate normally; the assistant restores its docked state on the next page.
+       * - `callback`: the widget does not navigate; it calls `callbacks.onNavigate`, so a client-side router can
+       *   change the page without unmounting the assistant.
+       * - `newtab`: links open in a new tab and the assistant's page is never left.
+       *
+       * @since 1.0.44
+       */
+      dockedNavigation?: DockedNavigationMode;
       /**
        * Width of the docked panel. Applies to `displayMode: 'docked'` only. Defaults to 380 (px).
        *

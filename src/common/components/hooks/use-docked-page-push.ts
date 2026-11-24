@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { onLocationChange } from '../../client/location-change';
 import viewportWidth from './viewport-width';
 
 export type DockSide = 'left' | 'right';
@@ -44,12 +45,30 @@ export interface DockEventDetail {
 
 /** Class on <html> while the page is pushed, plus `wigmix-docked-left` / `wigmix-docked-right`. */
 export const DOCKED_CLASS = 'wigmix-docked';
+
+// Set by the optional <head> pre-script (see docs/docked-mode.md) on the element it pushed before this widget loaded.
+export const PREPUSH_ATTRIBUTE = 'data-wigmix-prepush';
 /** CSS custom property on <html> while the page is pushed: the panel width, e.g. `380px`. */
 export const DOCKED_WIDTH_VAR = '--wigmix-docked-width';
 
 const DOCKED_CLASSES = [DOCKED_CLASS, `${DOCKED_CLASS}-left`, `${DOCKED_CLASS}-right`];
 
 type PageMark = { hadClass: boolean; hadStyle: boolean };
+
+// The pre-script's margin is only a stand-in until the real push. Taking it out before the element's styles are saved means
+// the saved "original" is the page's own, so closing the panel does not leave the stand-in behind. Removed and re-applied in
+// one task, so there is no frame in between.
+const clearPrePush = (el: HTMLElement): void => {
+  if (!el.hasAttribute(PREPUSH_ATTRIBUTE)) {
+    return;
+  }
+  el.removeAttribute(PREPUSH_ATTRIBUTE);
+  el.style.removeProperty('margin-left');
+  el.style.removeProperty('margin-right');
+  if (el.getAttribute('style') === '') {
+    el.removeAttribute('style');
+  }
+};
 
 const markPage = (side: DockSide, width: number): PageMark => {
   const html = document.documentElement;
@@ -787,7 +806,58 @@ const useDockedPagePush = ({ open, side, width, selector, placementId }: DockedP
       }, 150);
     });
 
+    // Client-side navigation: a single-page host may swap the pushed container for a new element while changing the route,
+    // which leaves the page unpushed under the panel. Re-resolve the target (waiting briefly for the new view to render) and
+    // push it again; a container that is still there just gets its offset re-checked.
+    let routeTimer = 0;
+    let routeFrame = 0;
+    let routeAttempts = 0;
+    const MAX_ROUTE_ATTEMPTS = 10;
+    const ROUTE_RETRY_MS = 100;
+    // Called with the old container gone: look for its replacement, retrying while the new view renders.
+    const relocate = (): void => {
+      routeAttempts += 1;
+      target = explicitSelector ? resolveSelector(explicitSelector) : findWrapper();
+      if (target) {
+        routeAttempts = 0;
+        centeredWidth = undefined;
+        apply();
+        observeTarget();
+        scheduleVerify();
+        return;
+      }
+      if (routeAttempts >= MAX_ROUTE_ATTEMPTS) {
+        giveUp();
+        return;
+      }
+      routeTimer = window.setTimeout(relocate, ROUTE_RETRY_MS);
+    };
+    const onRouteChange = (): void => {
+      // No target means a search for the replacement is already running.
+      if (gaveUp || !target) {
+        return;
+      }
+      if (target.isConnected) {
+        // Routers call replaceState often (scroll and query-string bookkeeping): one re-check per frame is plenty.
+        if (!routeFrame) {
+          routeFrame = window.requestAnimationFrame(() => {
+            routeFrame = 0;
+            reapplyAndVerify();
+          });
+        }
+        return;
+      }
+      window.cancelAnimationFrame(routeFrame);
+      routeFrame = 0;
+      styleObserver.disconnect();
+      restoreNow();
+      routeAttempts = 0;
+      relocate();
+    };
+    let unsubscribeRoute: (() => void) | null = null;
+
     if (target) {
+      clearPrePush(target);
       // Before the push, so host CSS keyed on it is part of the layout we push and check.
       pageMark = markPage(side, width);
       announce(true, 'pushed');
@@ -796,6 +866,7 @@ const useDockedPagePush = ({ open, side, width, selector, placementId }: DockedP
       scheduleVerify();
       window.addEventListener('resize', onResize);
       bodyObserver.observe(document.body, { childList: true, subtree: true });
+      unsubscribeRoute = onLocationChange(onRouteChange);
     } else {
       // The configured pushSelector matched nothing: leave the page alone.
       giveUp();
@@ -805,6 +876,9 @@ const useDockedPagePush = ({ open, side, width, selector, placementId }: DockedP
       releaseOwnership();
       retarget.current = null;
       setLayout('pushed');
+      unsubscribeRoute?.();
+      window.clearTimeout(routeTimer);
+      window.cancelAnimationFrame(routeFrame);
       window.removeEventListener('resize', onResize);
       styleObserver.disconnect();
       bodyObserver.disconnect();

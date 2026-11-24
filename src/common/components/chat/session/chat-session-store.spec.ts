@@ -137,6 +137,134 @@ describe('ChatSessionStore actions', () => {
     expect(calledParams().getAll('pid')).toEqual(['p2']);
   });
 
+  describe('message snapshot (render cache)', () => {
+    const CHAT_ID_KEY = 'visenze_shopping_assistant_chat_id_1234';
+    const SNAPSHOT_KEY = `${CHAT_ID_KEY}__snapshot`;
+    const texts = (store: ChatSessionStore): string[] => store.getSnapshot().chats.map((c) => c.messages[0] ?? '');
+    const storeChatId = (timestamp = Date.now()): void => {
+      localStorage.setItem(CHAT_ID_KEY, JSON.stringify({ chatId: 'old-chat', timestamp }));
+    };
+    const storeSnapshot = (chatId = 'old-chat', scrollTop?: number): void => {
+      sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify({
+        chatId,
+        scrollTop,
+        chats: [{ chatId, requestId: 'req-1', author: 'bot', messages: ['cached'], products: [] }],
+      }));
+    };
+    const historyResponse = (messages: unknown[]): unknown => ({
+      ok: true,
+      json: (): Promise<unknown> => Promise.resolve({ result: { messages } }),
+    });
+    const flush = (): Promise<unknown> => new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    beforeEach(() => sessionStorage.clear());
+    afterEach(() => sessionStorage.clear());
+
+    it('paints the cached chats before the history arrives, then replaces them with the fetched history', async () => {
+      storeChatId();
+      storeSnapshot('old-chat', 120);
+      let resolveFetch: (value: unknown) => void = () => {};
+      global.fetch = jest.fn(() => new Promise((resolve) => {
+        resolveFetch = resolve;
+      })) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+
+      store.restoreIfStored();
+      expect(texts(store)).toEqual(['cached']);
+      expect(store.getSnapshot().hasStartedChat).toBe(true);
+      expect(store.getRestoredScrollTop()).toBe(120);
+
+      resolveFetch(historyResponse([
+        { reqid: 'req-1', type: 'human', message: 'hi' },
+        { reqid: 'req-1', type: 'ai', message: 'fetched' },
+      ]));
+      await flush();
+      expect(texts(store)).toEqual(['hi', 'fetched']);
+    });
+
+    it('drops the cached chats when the backend has no history to resume', async () => {
+      storeChatId();
+      storeSnapshot();
+      global.fetch = jest.fn().mockResolvedValue(historyResponse([])) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.restoreIfStored();
+      await flush();
+      expect(texts(store)).toEqual([]);
+      expect(store.getSnapshot().hasStartedChat).toBe(false);
+      expect(sessionStorage.getItem(SNAPSHOT_KEY)).toBeNull();
+    });
+
+    it('drops the cached chats when the history fetch fails', async () => {
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+      storeChatId();
+      storeSnapshot();
+      global.fetch = jest.fn().mockRejectedValue(new Error('offline')) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.restoreIfStored();
+      await flush();
+      expect(texts(store)).toEqual([]);
+      error.mockRestore();
+    });
+
+    it('does not show a snapshot that belongs to a different chat id', () => {
+      storeChatId();
+      storeSnapshot('another-chat');
+      global.fetch = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.restoreIfStored();
+      expect(texts(store)).toEqual([]);
+    });
+
+    it('shows no snapshot when the stored chat id has expired', () => {
+      storeChatId(Date.now() - 31 * 60 * 1000);
+      storeSnapshot();
+      global.fetch = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.restoreIfStored();
+      expect(texts(store)).toEqual([]);
+    });
+
+    it('neither reads nor writes a snapshot when persistChatEnabled is off', () => {
+      storeChatId();
+      storeSnapshot();
+      global.fetch = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: false }, { persistChatEnabled: false });
+      store.restoreIfStored();
+      store.open();
+      store.pushAssistantMessage('hello');
+      expect(texts(store)).toEqual(['hello']);
+      expect(JSON.parse(sessionStorage.getItem(SNAPSHOT_KEY) || '{}').chats[0].messages).toEqual(['cached']);
+    });
+
+    it('writes the snapshot as chats are committed', () => {
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.open();
+      store.pushAssistantMessage('hello');
+      const saved = JSON.parse(sessionStorage.getItem(SNAPSHOT_KEY) || '{}');
+      expect(saved.chatId).toBe('test-chat-id');
+      expect(saved.chats.map((c: Chat) => c.messages[0])).toEqual(['hello']);
+    });
+
+    it('records the scroll position into the snapshot', () => {
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.open();
+      store.pushAssistantMessage('hello');
+      store.saveScrollTop(77);
+      expect(JSON.parse(sessionStorage.getItem(SNAPSHOT_KEY) || '{}').scrollTop).toBe(77);
+    });
+
+    it('removes the snapshot when a new chat starts', () => {
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.open();
+      store.pushAssistantMessage('hello');
+      expect(sessionStorage.getItem(SNAPSHOT_KEY)).not.toBeNull();
+      store.newChat();
+      expect(sessionStorage.getItem(SNAPSHOT_KEY)).toBeNull();
+    });
+  });
+
   it('restoreIfStored() is idempotent: two calls trigger one history fetch', async () => {
     localStorage.setItem('visenze_shopping_assistant_chat_id_1234', JSON.stringify({ chatId: 'old-chat', timestamp: Date.now() }));
     const fetchMock = jest.fn().mockResolvedValue({

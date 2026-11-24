@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- shopping-assistant (docked mode): `customizations.popup.dockedNavigation` (`'reload'`, `'callback'`, `'newtab'`) and `callbacks.onNavigate`, so the assistant can stay docked while the page changes; `WidgetClient.inspectDocked()` for checking a setup; docked state, conversation and scroll position are restored on the next page load; optional `<head>` pre-script (see `docs/docked-mode.md`).
+- Docked page push: re-pushes a page container that a single-page host replaces during a route change.
 
 ### Fixed
 

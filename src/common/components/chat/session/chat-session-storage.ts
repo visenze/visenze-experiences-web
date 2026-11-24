@@ -117,3 +117,65 @@ export const mergeInjectedMessages = (
   });
   return { chats: merged, trailingNextSteps: (lastInjected as InjectedMessage | null)?.nextSteps ?? null };
 };
+
+// A render cache of the conversation so a page that just loaded can paint the chat at once instead of waiting for the
+// history fetch. It is only that: the backend history replaces it as soon as it arrives. Held in sessionStorage (it belongs
+// to this tab's visit) and tied to the chat id, so it can never show a different conversation than the one being resumed.
+export interface MessageSnapshot {
+  chatId: string;
+  chats: Chat[];
+  scrollTop?: number;
+}
+
+// The newest chats only: a long conversation with product grids would otherwise outgrow the storage quota.
+const MAX_SNAPSHOT_CHATS = 30;
+
+export const buildSnapshotStorageKey = (chatIdStorageKey: string): string => `${chatIdStorageKey}__snapshot`;
+
+// A snapshot is read back from storage and rendered, so each chat is checked for the fields the renderer relies on: an
+// entry from an older build or one edited by hand is dropped rather than allowed to crash the chat.
+const AUTHORS = ['user', 'bot', 'products', 'options'];
+const isSnapshotChat = (value: unknown): value is Chat => {
+  const chat = value as Partial<Chat> | null;
+  return !!chat
+    && typeof chat === 'object'
+    && typeof chat.chatId === 'string'
+    && typeof chat.requestId === 'string'
+    && typeof chat.author === 'string' && AUTHORS.includes(chat.author)
+    && Array.isArray(chat.messages) && chat.messages.every((message) => typeof message === 'string')
+    && (chat.products === undefined || Array.isArray(chat.products));
+};
+
+export const loadMessageSnapshot = (key: string, chatId: string): MessageSnapshot | undefined => {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) {
+      return undefined;
+    }
+    const stored = JSON.parse(raw) as MessageSnapshot;
+    if (!stored || stored.chatId !== chatId || !Array.isArray(stored.chats)) {
+      return undefined;
+    }
+    const scrollTop = typeof stored.scrollTop === 'number' ? stored.scrollTop : undefined;
+    return { chatId: stored.chatId, chats: stored.chats.filter(isSnapshotChat), scrollTop };
+  } catch {
+    // Malformed, or storage blocked: the chat just paints when the history arrives.
+    return undefined;
+  }
+};
+
+export const persistMessageSnapshot = (key: string, snapshot: MessageSnapshot): void => {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ ...snapshot, chats: snapshot.chats.slice(-MAX_SNAPSHOT_CHATS) }));
+  } catch {
+    // Storage blocked or full: no render cache for the next page, nothing else lost.
+  }
+};
+
+export const removeMessageSnapshot = (key: string): void => {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Nothing to clean up.
+  }
+};

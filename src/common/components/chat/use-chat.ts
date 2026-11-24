@@ -57,6 +57,10 @@ export interface UseChatResult {
   chatId: string;
   // Same value as `chatId`, but read live rather than snapshotted — see its own doc comment.
   getChatId: () => string;
+  // Where the shopper had scrolled the message list on the previous page (docked mode's render cache), if known; and the
+  // way to record where it is now. See ChatWindow's initialScrollTop / onScrollTopChange.
+  getRestoredScrollTop: () => number | undefined;
+  saveScrollTop: (scrollTop: number) => void;
   open: () => void;
   close: () => void;
   reopen: () => void;
@@ -295,6 +299,7 @@ const useChat = (options: UseChatOptions = {}): UseChatResult => {
     playGreeting: (text: string): void => store.playGreeting(text),
     pushAssistantMessage: (text: string, nextSteps?: string[]): void => store.pushAssistantMessage(text, nextSteps),
     setActiveBreadcrumb: (requestId: string): void => store.setActiveBreadcrumb(requestId),
+    saveScrollTop: (scrollTop: number): void => store.saveScrollTop(scrollTop),
   }), [store]);
 
   // Narrates `text` under the same conditions as playGreeting (voiceGreetingEnabled, not muted,
@@ -331,6 +336,8 @@ const useChat = (options: UseChatOptions = {}): UseChatResult => {
     // Read at render; re-renders on change because the store keeps state.chatId in sync.
     chatId: store.getChatId(),
     getChatId: store.getChatId,
+    getRestoredScrollTop: store.getRestoredScrollTop,
+    saveScrollTop: actions.saveScrollTop,
     open: actions.open,
     close: actions.close,
     reopen: actions.reopen,

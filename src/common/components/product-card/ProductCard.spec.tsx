@@ -5,7 +5,8 @@ import ProductCard from './ProductCard';
 import { COMMON_TEXTS, type LanguagePack } from '../../locales/locale';
 import { WidgetDataContext } from '../../types/contexts';
 import type { ProcessedProduct } from '../../types/product';
-import type { WidgetClient, WidgetConfig } from '../../wigmix-core';
+import type { DockedNavigationMode, WidgetClient, WidgetConfig } from '../../wigmix-core';
+import { DockedNavigationProvider } from '../docked-panel/docked-navigation';
 
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 
@@ -580,6 +581,113 @@ describe('ProductCard', () => {
 
       expect(onAddToCartToggle).toHaveBeenCalledWith(true, 'test_pid', expect.objectContaining({ product_id: 'test_pid' }));
       expect(testComponent.queryByTestId('wigmix-add-to-cart-options')).toBeNull();
+    });
+  });
+
+  describe('docked navigation', () => {
+    const renderCard = (mode: DockedNavigationMode, callbacks: Partial<WidgetConfig['callbacks']> = {}): HTMLElement => {
+      widgetConfig.callbacks = callbacks;
+      testComponent = render(
+        <WidgetDataContext.Provider value={{
+          widgetClient, widgetConfig, darkMode: false, locale: 'en',
+        }}>
+          <IntlProvider messages={texts['en']} locale='en' defaultLocale='en'>
+            <DockedNavigationProvider mode={mode}>
+              <ProductCard result={testProduct}
+                           metadata={{ queryId: 'test-query-id' }}
+                           isInWishlist={false}
+                           setIsInWishlist={() => {}}
+                           index={0}
+                           isRecommendation={false}
+                           hasFindSimilar={false}
+                           pwPrefix='ut' />
+            </DockedNavigationProvider>
+          </IntlProvider>
+        </WidgetDataContext.Provider>,
+      );
+      return testComponent.getByTestId('wigmix-product-card-anchor');
+    };
+
+    it('claims the click for a handler that returns true, after tracking has been sent', () => {
+      let trackedBeforeCall = false;
+      const onNavigate = jest.fn(() => {
+        trackedBeforeCall = sendEventSpy.mock.calls.length > 0 && localStorageSetItemSpy.mock.calls.length > 0;
+        return true;
+      });
+      const anchor = renderCard('callback', { onNavigate });
+
+      const notPrevented = fireEvent.click(anchor);
+
+      expect(notPrevented).toBe(false);
+      expect(onNavigate).toHaveBeenCalledTimes(1);
+      expect(onNavigate).toHaveBeenCalledWith(expect.objectContaining({
+        source: 'product-card',
+        url: expect.stringContaining('https://test_product_url'),
+        product: testProduct,
+        trackingMeta: expect.objectContaining({ pid: 'test_pid' }),
+      }));
+      expect(trackedBeforeCall).toBe(true);
+    });
+
+    it('lets the browser navigate when the handler returns nothing', () => {
+      const anchor = renderCard('callback', { onNavigate: jest.fn() });
+      expect(fireEvent.click(anchor)).toBe(true);
+    });
+
+    it('navigates normally and logs when the handler throws, with tracking already sent', () => {
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const anchor = renderCard('callback', { onNavigate: () => { throw new Error('boom'); } });
+
+      expect(fireEvent.click(anchor)).toBe(true);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(sendEventSpy).toHaveBeenCalledWith('product_click', expect.objectContaining({ pid: 'test_pid' }));
+      error.mockRestore();
+    });
+
+    it.each([
+      ['ctrl-click', { ctrlKey: true }],
+      ['meta-click', { metaKey: true }],
+      ['middle-click', { button: 1 }],
+    ])('does not call the handler for a %s', (_name, init) => {
+      const onNavigate = jest.fn(() => true);
+      const anchor = renderCard('callback', { onNavigate });
+      expect(fireEvent.click(anchor, init)).toBe(true);
+      expect(onNavigate).not.toHaveBeenCalled();
+    });
+
+    it('lets onProductClick take precedence over onNavigate', () => {
+      const onNavigate = jest.fn(() => true);
+      const onProductClick = jest.fn();
+      const anchor = renderCard('callback', { onNavigate, onProductClick });
+      fireEvent.click(anchor);
+      expect(onProductClick).toHaveBeenCalledTimes(1);
+      expect(onNavigate).not.toHaveBeenCalled();
+    });
+
+    it('never calls onNavigate in reload mode', () => {
+      const onNavigate = jest.fn(() => true);
+      const anchor = renderCard('reload', { onNavigate });
+      expect(fireEvent.click(anchor)).toBe(true);
+      expect(onNavigate).not.toHaveBeenCalled();
+    });
+
+    it('leaves a card set to open in a new tab to the browser in callback mode', () => {
+      widgetConfig.customizations.productCard!.openLinksInNewTab = true;
+      const onNavigate = jest.fn(() => true);
+      const anchor = renderCard('callback', { onNavigate });
+      expect(fireEvent.click(anchor)).toBe(true);
+      expect(onNavigate).not.toHaveBeenCalled();
+    });
+
+    it('opens the product in a new tab in newtab mode', () => {
+      const anchor = renderCard('newtab');
+      expect(anchor.getAttribute('target')).toBe('_blank');
+      expect(anchor.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+
+    it('keeps the default target outside newtab mode', () => {
+      const anchor = renderCard('reload');
+      expect(anchor.getAttribute('target')).toBe('');
     });
   });
 });

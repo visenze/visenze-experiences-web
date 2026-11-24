@@ -14,6 +14,7 @@ the widget behaves as before.
 - [When it can't dock](#when-it-cant-dock)
 - [Adapting your page while docked](#adapting-your-page-while-docked)
 - [Examples by kind of page](#examples-by-kind-of-page)
+- [Keeping the assistant docked across pages](#keeping-the-assistant-docked-across-pages)
 - [Configuration reference](#configuration-reference)
 - [Known limits](#known-limits)
 - [Checking it on your site](#checking-it-on-your-site)
@@ -188,6 +189,159 @@ expect from the logic above, not a guarantee; see [Checking it on your site](#ch
 | Site menu with a higher z-index than the panel | Draws over the panel | Raise `dockedZIndex` |
 | Scrolling happens in an inner container (`html`, `body` or `#root` with its own overflow) | The margin can land on the wrong element | Set `pushSelector` to the right container |
 
+## Keeping the assistant docked across pages
+
+By default a product card or a link in the chat is a normal link: the page changes, and the assistant has to start again on
+the next page. To keep it docked while the page changes, pick **one** of three modes with
+`customizations.popup.dockedNavigation`:
+
+| Mode | What happens on a click | Choose it when | Persistence |
+| --- | --- | --- | --- |
+| `'reload'` (default) | The link navigates as usual. The assistant comes back on the next page, open, with the same conversation. | Any site, no setup | A reload, but restored fast (see below) |
+| `'callback'` | The widget does not navigate. It calls your `callbacks.onNavigate`, and your router changes the page. | Your site has a client-side router (Next.js, Hydrogen, Nuxt, Vue, React Router) | None needed: the assistant is never unmounted |
+| `'newtab'` | Product cards and chat links open in a new tab. The assistant's page is never left. | A plain multi-page site where you can't or won't write code | The assistant stays put in the original tab |
+
+You can start with `'reload'` and move to a different row if it doesn't suit your site. Whatever you pick, a full page load
+can still happen (an external link, a refresh, checkout), so the widget always restores the docked state on the next page.
+
+### What the next page restores
+
+While the assistant is open, the widget keeps a small record in `sessionStorage` (it belongs to the visit and goes away with
+the tab) and, with `persistChatEnabled` on, a cached copy of the conversation (the visitor's messages, the replies and the
+product cards shown). Nothing is sent anywhere, and it is cleared when the tab closes. The next page opens the panel again at once. With `customizations.chatbot.persistChatEnabled` on, the conversation
+paints from a cached copy straight away, is replaced by the saved history as soon as it arrives, and the message list returns
+to where the visitor had scrolled it. Without it, only the open panel is restored and the chat starts fresh. If the window is
+now narrower than `dockedMinWindowWidth`, nothing is opened.
+
+### Mode `callback`
+
+```js
+callbacks: {
+  onNavigate: ({ url, source, product }) => {
+    const target = new URL(url, window.location.href);
+    if (target.origin !== window.location.origin) {
+      return false;                       // another site: let the browser handle it
+    }
+    router.push(target.pathname + target.search + target.hash);
+    return true;                          // REQUIRED: tells the widget you handled it
+  },
+},
+```
+
+**You must `return true`.** Only an exact `true` claims the navigation. If your handler calls the router and returns nothing,
+the visitor navigates twice (your router, then the browser). Any other return value, or an exception, makes the widget
+navigate normally, so a broken handler can never leave a dead link. The return value is read straight away: do any
+asynchronous work after returning.
+
+What you can rely on:
+
+- `source` is `'product-card'` or `'chat-link'`. `product` and `trackingMeta` are set for product cards. `url` already carries
+  the tracking parameters.
+- Tracking events are always sent first; the handler cannot suppress them.
+- Cmd/ctrl/shift/alt-clicks and middle-clicks never reach the handler, so opening in a new tab keeps working.
+- `callbacks.onProductClick`, if you already use it, still wins for product cards. `onNavigate` is the one to use going forward.
+
+The router call per platform:
+
+| Platform | Call |
+| --- | --- |
+| Next.js | `const router = useRouter();` (from `next/navigation`) then `router.push(path)` |
+| Shopify Hydrogen, React Router | `const navigate = useNavigate();` then `navigate(path)` |
+| Vue Router, Nuxt | `router.push(path)` |
+
+Keep the widget mounted across route changes. If you tell it about route changes, use `renderMissing()`, never `rerender()`:
+`rerender()` throws away the conversation, `renderMissing()` keeps it. Set `pushSelector` to your page container; if your
+framework replaces that container on a route change, the widget finds the new one and pushes it again.
+
+In this mode chat links open in the same tab by default (the router navigates it). A link, or a product card, you have set
+to open in a new tab with `chatbot.links.openInNewTab: true` or `productCard.openLinksInNewTab: true` is left to the
+browser and never reaches `onNavigate`, as are non-web links such as `mailto:` and `tel:`.
+
+### Mode `newtab`
+
+Product cards and links in chat messages open in a new tab, even if `productCard.openLinksInNewTab` or
+`chatbot.links.openInNewTab` are off. If you also define `onProductClick`, product cards follow it instead, and the widget
+logs a warning saying so.
+
+### Advanced: soft navigation on a multi-page site without a router
+
+If your site has no client-side router but you still want the page to change beside the docked assistant, `onNavigate` can
+fetch the next page and swap your page container (`#page` here; use the same selector as `pushSelector`):
+
+```js
+onNavigate: ({ url }) => {
+  const target = new URL(url, window.location.href);
+  if (target.origin !== window.location.origin) {
+    return false;
+  }
+  fetch(target.href, { credentials: 'same-origin' })
+    .then((response) => response.text())
+    .then((html) => {
+      const next = new DOMParser().parseFromString(html, 'text/html');
+      const incoming = next.querySelector('#page');
+      const current = document.querySelector('#page');
+      if (!incoming || !current) {
+        window.location.href = target.href;
+        return;
+      }
+      current.replaceWith(incoming);
+      document.title = next.title;
+      window.history.pushState({}, '', target.href);
+      window.scrollTo(0, 0);
+    })
+    .catch(() => { window.location.href = target.href; });
+  return true;
+},
+```
+
+This is a starting point, not a finished feature, and it runs in your page, so it is yours to tune. Things it does not do for
+you: scripts inside the swapped content do not run, third-party tags (analytics, tag managers) may not fire for the new page
+or may fire twice, cart state and anything that listens to `load` can go stale, and the back button needs your own
+`popstate` handling. Test it on your checkout and analytics before relying on it.
+
+### Optional: no layout jump when the next page loads
+
+On a page that loads, the widget script usually arrives after the page has first laid out, so the page appears full width for
+a moment and then slides over. A tiny script in your `<head>`, before the widget, removes the jump by applying the same
+offset right away. Replace `PLACEMENT_ID` with your placement id:
+
+```html
+<script>
+(function () {
+  try {
+    var s = JSON.parse(sessionStorage.getItem('visenze_docked_state_PLACEMENT_ID') || 'null');
+    if (!s || !s.open || s.layout !== 'pushed') { return; }
+    var margin = s.side === 'right' ? 'marginRight' : 'marginLeft';
+    var apply = function () {
+      var el = s.selector ? document.querySelector(s.selector) : document.body;
+      if (!el) { return false; }
+      el.style[margin] = s.width + 'px';
+      el.setAttribute('data-wigmix-prepush', '');
+      return true;
+    };
+    if (apply()) { return; }
+    var observer = new MutationObserver(function () { if (apply()) { observer.disconnect(); } });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) {}
+})();
+</script>
+```
+
+When the widget loads it takes over from this script (it removes the marked margin and the `data-wigmix-prepush` marker,
+then pushes the page itself), so closing the assistant restores your page's own styles. The script is optional: without it
+everything still works, with a short jump.
+
+### Checking that your mode works
+
+1. Set `dockedNavigation`, reload, and open the browser console. A line `docked navigation mode: <mode>` names what resolved.
+   A warning appears if `'callback'` has no `onNavigate`, or if `onProductClick` means the mode does not apply to product cards.
+2. Run `inspectDocked()` on the widget client your page got back from `initWidget` (in the local demo page it is
+   `window.widget`) with the assistant open. It returns `{ dockedActive, mode, layout, pushSelector, pushSelectorMatched,
+   offsetHolding, warnings }`: `offsetHolding` should be `true` and `pushSelectorMatched` should not be `false`.
+3. Click a product card and a link in a chat reply. The panel should stay docked, and the page (or tab) should change as the
+   mode describes.
+4. Cmd/ctrl-click one of them: it should still open in a new tab.
+
 ## Configuration reference
 
 All options live under `customizations.popup` and apply only when `displayMode` is `'docked'`.
@@ -199,6 +353,7 @@ All options live under `customizations.popup` and apply only when `displayMode` 
 | `dockedPanelWidth` | `380` | Panel width: pixels (`320`, `'320px'`), a share of the window (`'20%'`), or per device (`{ desktop: 320, tablet: 220, mobile: 220 }`). A device left out uses `desktop`. |
 | `dockedMinWindowWidth` | `700` | Windows narrower than this get the modal. Your page gets the window minus the panel. |
 | `pushSelector` | unset | CSS selector of the page container to offset, for example `#page` or `main.site-wrapper`. Unset: `<body>`, then a common app wrapper. Set it when your layout hangs off a wrapper those don't cover. If it matches nothing, the panel is shown over your page instead. |
+| `dockedNavigation` | `'reload'` | What a click on a product card or chat link does while docked: `'reload'`, `'callback'` (calls `callbacks.onNavigate`) or `'newtab'`. See [Keeping the assistant docked across pages](#keeping-the-assistant-docked-across-pages). |
 | `dockedZIndex` | `13000` | Stacking order of the panel, the same as the modal. Raise it if your header or menus draw over the panel; keep it below your cookie-consent dialogs so those stay clickable. |
 
 ## Known limits
