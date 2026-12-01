@@ -391,7 +391,7 @@ export interface WidgetClient {
    * Describes the docked assistant right now, for checking a docked-mode setup from the browser console. Returns
    * `{ dockedActive: false }` when no docked panel is open (or the widget has no docked mode).
    *
-   * @since 1.0.44
+   * @since 1.0.43
    */
   inspectDocked: () => DockInspection;
 }
@@ -399,7 +399,7 @@ export interface WidgetClient {
 /**
  * What `WidgetClient.inspectDocked()` reports.
  *
- * @since 1.0.44
+ * @since 1.0.43
  */
 export interface DockInspection {
   /** Whether the assistant is open as a docked panel (not the modal). */
@@ -751,21 +751,21 @@ export interface AddToCartOptions {
 /**
  * How the docked shopping assistant handles a link the visitor follows (product card or chat link).
  *
- * @since 1.0.44
+ * @since 1.0.43
  */
 export type DockedNavigationMode = 'reload' | 'callback' | 'newtab';
 
 /**
  * Where a navigation request came from.
  *
- * @since 1.0.44
+ * @since 1.0.43
  */
 export type NavigateSource = 'product-card' | 'chat-link';
 
 /**
  * What `callbacks.onNavigate` receives when the visitor follows a link.
  *
- * @since 1.0.44
+ * @since 1.0.43
  */
 export interface NavigateRequest {
   /** The destination, already decorated with tracking parameters. */
@@ -1022,7 +1022,7 @@ export interface WidgetConfig {
      * },
      * ```
      *
-     * @since 1.0.44
+     * @since 1.0.43
      */
     // `void` so a handler that returns nothing type-checks; only an exact `true` claims the navigation.
     // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
@@ -1285,7 +1285,7 @@ export interface WidgetConfig {
        *   change the page without unmounting the assistant.
        * - `newtab`: links open in a new tab and the assistant's page is never left.
        *
-       * @since 1.0.44
+       * @since 1.0.43
        */
       dockedNavigation?: DockedNavigationMode;
       /**

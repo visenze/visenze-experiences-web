@@ -9,8 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- shopping-assistant (docked mode): `customizations.popup.dockedNavigation` (`'reload'`, `'callback'`, `'newtab'`) and `callbacks.onNavigate`, so the assistant can stay docked while the page changes; `WidgetClient.inspectDocked()` for checking a setup; docked state, conversation and scroll position are restored on the next page load; optional `<head>` pre-script (see `docs/docked-mode.md`).
-- Docked page push: re-pushes a page container that a single-page host replaces during a route change.
 
 ### Fixed
 
@@ -38,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- shopping-assistant (docked mode): `customizations.popup.dockedNavigation` (`'reload'`, `'callback'`, `'newtab'`) and `callbacks.onNavigate`, so the assistant can stay docked while the page changes; `WidgetClient.inspectDocked()` for checking a setup; docked state, conversation and scroll position are restored on the next page load; optional `<head>` pre-script (see `docs/docked-mode.md`).
+- Docked page push: re-pushes a page container that a single-page host replaces during a route change.
 - shopping-assistant: Docked display mode. Set `customizations.popup.displayMode: 'docked'` to pin the assistant to the `popup.position` side of the window and resize the host page beside it instead of covering it; options `dockedPanelWidth` (px, `'20%'`, or per device such as `{ desktop: 320, tablet: 220 }`), `dockedMinWindowWidth` (default 700; narrower windows get the modal), `pushSelector` and `dockedZIndex`, and a `wigmix:dock` event plus `wigmix-docked` classes on `<html>` so the site can adapt. Falls back to the regular modal drawer when the window is narrower than `dockedMinWindowWidth`, and when the page can't be made to give way on a tablet-sized window; on a desktop-sized window it falls back to an overlay instead. See `docs/customization.md`.
 - shopping-assistant: Docked mode keeps a centred page (`max-width` + `margin: auto` on the pushed element) centred in the room beside the panel; opt out with `data-wigmix-dock-centering="off"`.
 
