@@ -3,6 +3,7 @@ import { cn } from '@heroui/theme';
 import { type CSSProperties, type FC, useContext, useEffect, useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import AddToCartButton from './AddToCartButton';
+import { isPlainPrimaryClick, runOnNavigate } from '../../client/navigation';
 import ResultLogicImpl from '../../client/result-logic';
 import { DEFAULT_CURRENCY, DEFAULT_LOCALE } from '../../default-configs';
 import CartIcon from '../../icons/CartIcon';
@@ -23,6 +24,7 @@ import {
 import AddToCartOptionsModal from '../add-to-cart-options/AddToCartOptionsModal';
 import AddToCartOptionsPanel from '../add-to-cart-options/AddToCartOptionsPanel';
 import useAddToCart from '../add-to-cart-options/use-add-to-cart';
+import { useDockedNavigationMode } from '../docked-panel/docked-navigation';
 
 interface ProductCardProps {
   result: ProcessedProduct;
@@ -178,7 +180,8 @@ const ProductCard: FC<ProductCardProps> = ({
   const { widgetClient, widgetConfig, darkMode } = useContext(WidgetDataContext);
   const { displaySettings, callbacks, customizations, languageSettings } = widgetConfig;
   const { productDetails } = displaySettings;
-  const { onProductClick, onAddToWishlistToggle, onAddToCartToggle } = callbacks;
+  const { onProductClick, onNavigate, onAddToWishlistToggle, onAddToCartToggle } = callbacks;
+  const navigationMode = useDockedNavigationMode();
   const [isLoading, setIsLoading] = useState(true);
   const [isAddingToWishlist, setIsAddingToWishlist] = useState(false);
   const [isAddingToCart, setIsAddingToCart] = useState(false);
@@ -189,7 +192,7 @@ const ProductCard: FC<ProductCardProps> = ({
     () => resolveOptionFields(result, productDetails, addToCartOptions),
     [result, productDetails, addToCartOptions],
   );
-  const openLinksInNewTab = customizations.productCard?.openLinksInNewTab || false;
+  const openLinksInNewTab = customizations.productCard?.openLinksInNewTab || navigationMode === 'newtab';
   const [targetRef, setTargetRef] = useState<HTMLAnchorElement | null>(null);
   const intl = useIntl();
   const { productTrackingMeta, onClick } = ResultLogicImpl({
@@ -198,6 +201,11 @@ const ProductCard: FC<ProductCardProps> = ({
     trackingMeta: metadata,
     index,
     onProductClick,
+    // Cards set to open in a new tab are left to the browser: handing them to a router would navigate this tab instead.
+    navigate: navigationMode === 'callback' && onNavigate && !customizations.productCard?.openLinksInNewTab
+      ? (event, url, product, trackingMeta): boolean => isPlainPrimaryClick(event)
+        && runOnNavigate(onNavigate, { url, source: 'product-card', product, trackingMeta, event })
+      : undefined,
     result,
   });
 

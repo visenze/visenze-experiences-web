@@ -625,6 +625,102 @@ describe('useDockedPagePush', () => {
       expect(result.current).toBe('pushed');
     });
 
+    describe('taking over from the head pre-script', () => {
+      it('replaces the pre-pushed margin and leaves the true original style once closed', () => {
+        page.setAttribute('data-wigmix-prepush', '');
+        page.style.marginLeft = '360px';
+        const { unmount } = push({ selector: '#page' });
+        expect(page.style.marginLeft).toBe('360px');
+        expect(page.hasAttribute('data-wigmix-prepush')).toBe(false);
+
+        unmount();
+        settle();
+        expect(page.style.marginLeft).toBe('');
+        expect(page.hasAttribute('style')).toBe(false);
+      });
+
+      it('keeps the page margin that was there before the pre-script marked it', () => {
+        page.style.marginTop = '8px';
+        page.setAttribute('data-wigmix-prepush', '');
+        page.style.marginRight = '300px';
+        const { unmount } = push({ selector: '#page', side: 'right', width: 300 });
+        unmount();
+        settle();
+        expect(page.style.marginRight).toBe('');
+        expect(page.style.marginTop).toBe('8px');
+      });
+
+      it('treats an element without the marker exactly as before', () => {
+        page.style.marginLeft = '5px';
+        const { unmount } = push({ selector: '#page' });
+        unmount();
+        settle();
+        expect(page.style.marginLeft).toBe('5px');
+      });
+    });
+
+    describe('client-side route changes', () => {
+      it('re-pushes a page container the host replaced during a route change', async () => {
+        const { result } = push({ selector: '#page' });
+        expect(page.style.marginLeft).toBe('360px');
+        const next = document.createElement('div');
+        next.id = 'page';
+        await act(async () => {
+          page.replaceWith(next);
+          window.history.pushState({}, '', '/next');
+        });
+        settle();
+        expect(next.style.marginLeft).toBe('360px');
+        expect(result.current).toBe('pushed');
+      });
+
+      it('re-applies the offset after the host clears the pushed element during a route change', async () => {
+        push({ selector: '#page' });
+        await act(async () => {
+          page.removeAttribute('style');
+          window.history.pushState({}, '', '/other');
+        });
+        settle();
+        expect(page.style.marginLeft).toBe('360px');
+      });
+
+      it('waits for a container that renders a moment after the route change', async () => {
+        const { result } = push({ selector: '#page' });
+        await act(async () => {
+          page.remove();
+          window.history.pushState({}, '', '/slow');
+        });
+        const next = document.createElement('div');
+        next.id = 'page';
+        await act(async () => {
+          jest.advanceTimersByTime(50);
+          document.body.appendChild(next);
+          jest.advanceTimersByTime(100);
+        });
+        settle();
+        expect(next.style.marginLeft).toBe('360px');
+        expect(result.current).toBe('pushed');
+      });
+
+      it('falls back to the overlay when the container never comes back', async () => {
+        const { result } = push({ selector: '#page' });
+        await act(async () => {
+          page.remove();
+          window.history.pushState({}, '', '/gone');
+          jest.advanceTimersByTime(2000);
+        });
+        expect(result.current).toBe('overlay');
+      });
+
+      it('leaves history.pushState as it found it once the panel closes', () => {
+        const before = window.history.pushState;
+        const { unmount } = push({ selector: '#page' });
+        unmount();
+        settle();
+        expect(window.history.pushState).toBe(before);
+      });
+    });
+
     it('reports pushed again on the next open after an overlay', () => {
       mockScrollWidth(() => (document.body.style.marginLeft ? 1384 : 1024));
       const { result, rerender } = push();

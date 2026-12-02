@@ -20,12 +20,18 @@ import type { BreadcrumbTurn, Chat, ChatErrorKind } from '../use-chat';
 import {
   buildChatIdStorageKey,
   buildInjectedStorageKey,
+  buildSnapshotStorageKey,
   type InjectedMessage,
   loadInjectedMessages,
+  loadMessageSnapshot,
   loadStoredChatId,
+  MAX_SNAPSHOT_CHATS,
   mergeInjectedMessages,
   persistChatId,
   persistInjectedMessages,
+  persistMessageSnapshot,
+  persistScrollTop,
+  removeMessageSnapshot,
   removeStoredItem,
 } from './chat-session-storage';
 import type { VoiceBridge } from './voice-bridge';
@@ -192,6 +198,11 @@ export class ChatSessionStore {
   private restoreStarted = false;
   // Set by dispose(): a history restore still in flight must then leave storage and state alone.
   private disposed = false;
+  // Chats painted from the sessionStorage render cache while the history fetch is pending (see restoreIfStored). They are
+  // replaced, not merged, when the real history arrives, and dropped if there is none.
+  private hydratedChats = new Set<Chat>();
+  // Where the shopper had scrolled the message list; saved with the render cache and handed back to the chat window.
+  private scrollTop: number | undefined;
 
   // Aborts the in-flight SSE call (see resetChatState) so a late onclose/onmessage from a
   // previous session can't bleed a stale reply into the freshly-reset chat log.
@@ -248,6 +259,9 @@ export class ChatSessionStore {
     }
     this.state = { ...this.state, ...partial };
     this.listeners.forEach((listener) => listener());
+    if ('chats' in partial) {
+      this.persistSnapshot();
+    }
   }
 
   attachVoice(bridge: VoiceBridge): () => void {
@@ -303,6 +317,58 @@ export class ChatSessionStore {
 
   private get injectedStorageKey(): string {
     return buildInjectedStorageKey(this.chatIdStorageKey);
+  }
+
+  private get snapshotStorageKey(): string {
+    return buildSnapshotStorageKey(this.chatIdStorageKey);
+  }
+
+  getRestoredScrollTop = (): number | undefined => this.scrollTop;
+
+  saveScrollTop(scrollTop: number): void {
+    // A longer conversation is cached as only its newest chats, so a pixel offset measured in the full list would land
+    // somewhere else once the full history replaces the cache: such a conversation reopens at the bottom instead.
+    if (this.state.chats.length > MAX_SNAPSHOT_CHATS) {
+      return;
+    }
+    this.scrollTop = scrollTop;
+    if (this.snapshotEnabled) {
+      persistScrollTop(this.snapshotStorageKey, this.liveChatId, scrollTop);
+    }
+  }
+
+  // The render cache is part of docked mode's keep-the-conversation-across-pages behaviour, so other widgets (and the modal
+  // shopping assistant) that persist their chat keep painting only when the history arrives.
+  private get snapshotEnabled(): boolean {
+    return !!this.configuredDeps
+      && this.persistChatEnabled
+      && !!this.liveChatId
+      && this.widgetConfig.customizations.popup?.displayMode === 'docked';
+  }
+
+  // The render cache (see MessageSnapshot): written whenever the chat log changes, only in docked mode with persistence on
+  // and a live chat. The scroll position is not rewritten here; saveScrollTop keeps it.
+  private persistSnapshot(): void {
+    if (!this.snapshotEnabled || this.state.chats.length === 0) {
+      return;
+    }
+    persistMessageSnapshot(this.snapshotStorageKey, { chatId: this.liveChatId, chats: this.state.chats });
+  }
+
+  // Forgets the render cache, and takes the chats it painted back out of the log (a history that is empty or failed to load
+  // must not leave them behind).
+  private discardSnapshot(): void {
+    removeMessageSnapshot(this.snapshotStorageKey);
+    this.scrollTop = undefined;
+    if (this.hydratedChats.size === 0) {
+      return;
+    }
+    const hydrated = this.hydratedChats;
+    this.hydratedChats = new Set();
+    this.setState((s) => ({ chats: s.chats.filter((chat) => !hydrated.has(chat)) }));
+    if (this.state.chats.length === 0) {
+      this.setState({ hasStartedChat: false });
+    }
   }
 
   // Replaces use-chat.ts's `chatIdRef.current = id; setChatIdVersion(...)` pair.
@@ -921,8 +987,12 @@ export class ChatSessionStore {
           // The restore is asynchronous, so a message may already have been sent meanwhile (e.g.
           // handed over by another widget right after a reload). Put the earlier conversation in front
           // of it instead of replacing it, which would drop that message.
-          const sentMeanwhile = this.state.chats.length > 0;
-          this.setState((s) => ({ chats: [...restored.chats, ...s.chats] }));
+          // Chats painted from the render cache are not "sent meanwhile": the fetched history replaces them.
+          const hydrated = this.hydratedChats;
+          this.hydratedChats = new Set();
+          const live = (chats: Chat[]): Chat[] => chats.filter((chat) => !hydrated.has(chat));
+          const sentMeanwhile = live(this.state.chats).length > 0;
+          this.setState((s) => ({ chats: [...restored.chats, ...live(s.chats)] }));
           this.setState((s) => ({ breadcrumbs: [...restored.breadcrumbs, ...s.breadcrumbs] }));
           if (!sentMeanwhile) {
             this.setState({ activeBreadcrumbId: restored.activeBreadcrumbId });
@@ -942,6 +1012,7 @@ export class ChatSessionStore {
         this.setChatId('');
         removeStoredItem(chatIdStorageKey);
         removeStoredItem(this.injectedStorageKey);
+        this.discardSnapshot();
       })
       .catch((err: unknown) => {
         console.error(err);
@@ -951,6 +1022,7 @@ export class ChatSessionStore {
         this.setChatId('');
         removeStoredItem(chatIdStorageKey);
         removeStoredItem(this.injectedStorageKey);
+        this.discardSnapshot();
       })
       .finally(() => {
         if (isStale() || this.sendCount !== sendCountAtStart) {
@@ -978,6 +1050,14 @@ export class ChatSessionStore {
     }
     this.setChatId(storedChatId);
     persistChatId(chatIdStorageKey, storedChatId);
+    // Paint the cached chat now; the history fetch below replaces it. Tied to the chat id, so only this conversation's cache.
+    const snapshot = this.snapshotEnabled ? loadMessageSnapshot(this.snapshotStorageKey, storedChatId) : undefined;
+    if (snapshot && snapshot.chats.length > 0) {
+      this.hydratedChats = new Set(snapshot.chats);
+      this.scrollTop = snapshot.scrollTop;
+      this.setState({ chats: snapshot.chats });
+      this.setState({ hasStartedChat: true });
+    }
     this.setState({ isWaiting: true });
     this.setState({ allowUserInput: false });
     this.restoreChatHistory(storedChatId);
@@ -993,8 +1073,11 @@ export class ChatSessionStore {
     // A fresh conversation starts with no injected messages of its own.
     this.injectedMessages = [];
     this.lastRequestId = '';
+    this.hydratedChats = new Set();
+    this.scrollTop = undefined;
     if (this.persistChatEnabled) {
       removeStoredItem(this.injectedStorageKey);
+      removeMessageSnapshot(this.snapshotStorageKey);
     }
     this.setState({ chats: [] });
     this.setState({ breadcrumbs: [] });

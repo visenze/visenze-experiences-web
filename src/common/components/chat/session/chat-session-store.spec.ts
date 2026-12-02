@@ -54,12 +54,16 @@ describe('ChatSessionStore actions', () => {
   const originalFetch = global.fetch;
 
   const makeStore = (
-    deps: { pid?: string; persistChatEnabled?: boolean } = {},
+    deps: { pid?: string; persistChatEnabled?: boolean; docked?: boolean } = {},
     chatbotOverrides: Partial<NonNullable<WidgetConfig['customizations']['chatbot']>> = {},
     visearchOverrides: Partial<ViSearchClient> = {},
   ): { store: ChatSessionStore; mockVisearchClient: ViSearchClient } => {
     const widgetConfig = createWidgetConfig(
-      { ...DEFAULT_CUSTOMIZATIONS, chatbot: { ...DEFAULT_CUSTOMIZATIONS.chatbot, ...chatbotOverrides } },
+      {
+        ...DEFAULT_CUSTOMIZATIONS,
+        chatbot: { ...DEFAULT_CUSTOMIZATIONS.chatbot, ...chatbotOverrides },
+        ...(deps.docked ? { popup: { ...DEFAULT_CUSTOMIZATIONS.popup, displayMode: 'docked' } as WidgetConfig['customizations']['popup'] } : {}),
+      },
       { searchSettings: { attrs_to_get: ['product_url', 'title'] } },
     );
     const { widgetClient, mockVisearchClient } = createMockWidgetClient(widgetConfig, 'wigmix_ai_search_launcher', {
@@ -135,6 +139,164 @@ describe('ChatSessionStore actions', () => {
     expect(calledParams().get('pid')).toBe('p1');
     store.sendMessage('again', { pid: 'p2' });
     expect(calledParams().getAll('pid')).toEqual(['p2']);
+  });
+
+  describe('message snapshot (render cache)', () => {
+    const CHAT_ID_KEY = 'visenze_shopping_assistant_chat_id_1234';
+    const SNAPSHOT_KEY = `${CHAT_ID_KEY}__snapshot`;
+    const texts = (store: ChatSessionStore): string[] => store.getSnapshot().chats.map((c) => c.messages[0] ?? '');
+    const storeChatId = (timestamp = Date.now()): void => {
+      localStorage.setItem(CHAT_ID_KEY, JSON.stringify({ chatId: 'old-chat', timestamp }));
+    };
+    const storeSnapshot = (chatId = 'old-chat', scrollTop?: number): void => {
+      if (scrollTop !== undefined) {
+        sessionStorage.setItem(`${SNAPSHOT_KEY}__scroll`, JSON.stringify({ chatId, scrollTop }));
+      }
+      sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify({
+        chatId,
+        chats: [{ chatId, requestId: 'req-1', author: 'bot', messages: ['cached'], products: [] }],
+      }));
+    };
+    const historyResponse = (messages: unknown[]): unknown => ({
+      ok: true,
+      json: (): Promise<unknown> => Promise.resolve({ result: { messages } }),
+    });
+    const flush = (): Promise<unknown> => new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    beforeEach(() => sessionStorage.clear());
+    afterEach(() => sessionStorage.clear());
+
+    it('paints the cached chats before the history arrives, then replaces them with the fetched history', async () => {
+      storeChatId();
+      storeSnapshot('old-chat', 120);
+      let resolveFetch: (value: unknown) => void = () => {};
+      global.fetch = jest.fn(() => new Promise((resolve) => {
+        resolveFetch = resolve;
+      })) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true, docked: true }, { persistChatEnabled: true });
+
+      store.restoreIfStored();
+      expect(texts(store)).toEqual(['cached']);
+      expect(store.getSnapshot().hasStartedChat).toBe(true);
+      expect(store.getRestoredScrollTop()).toBe(120);
+
+      resolveFetch(historyResponse([
+        { reqid: 'req-1', type: 'human', message: 'hi' },
+        { reqid: 'req-1', type: 'ai', message: 'fetched' },
+      ]));
+      await flush();
+      expect(texts(store)).toEqual(['hi', 'fetched']);
+    });
+
+    it('drops the cached chats when the backend has no history to resume', async () => {
+      storeChatId();
+      storeSnapshot();
+      global.fetch = jest.fn().mockResolvedValue(historyResponse([])) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true, docked: true }, { persistChatEnabled: true });
+      store.restoreIfStored();
+      await flush();
+      expect(texts(store)).toEqual([]);
+      expect(store.getSnapshot().hasStartedChat).toBe(false);
+      expect(sessionStorage.getItem(SNAPSHOT_KEY)).toBeNull();
+    });
+
+    it('drops the cached chats when the history fetch fails', async () => {
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+      storeChatId();
+      storeSnapshot();
+      global.fetch = jest.fn().mockRejectedValue(new Error('offline')) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true, docked: true }, { persistChatEnabled: true });
+      store.restoreIfStored();
+      await flush();
+      expect(texts(store)).toEqual([]);
+      error.mockRestore();
+    });
+
+    it('does not show a snapshot that belongs to a different chat id', () => {
+      storeChatId();
+      storeSnapshot('another-chat');
+      global.fetch = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true, docked: true }, { persistChatEnabled: true });
+      store.restoreIfStored();
+      expect(texts(store)).toEqual([]);
+    });
+
+    it('shows no snapshot when the stored chat id has expired', () => {
+      storeChatId(Date.now() - 31 * 60 * 1000);
+      storeSnapshot();
+      global.fetch = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true, docked: true }, { persistChatEnabled: true });
+      store.restoreIfStored();
+      expect(texts(store)).toEqual([]);
+    });
+
+    it('neither reads nor writes a snapshot when persistChatEnabled is off', () => {
+      storeChatId();
+      storeSnapshot();
+      global.fetch = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: false, docked: true }, { persistChatEnabled: false });
+      store.restoreIfStored();
+      store.open();
+      store.pushAssistantMessage('hello');
+      expect(texts(store)).toEqual(['hello']);
+      expect(JSON.parse(sessionStorage.getItem(SNAPSHOT_KEY) || '{}').chats[0].messages).toEqual(['cached']);
+    });
+
+    it('writes the snapshot as chats are committed', () => {
+      const { store } = makeStore({ persistChatEnabled: true, docked: true }, { persistChatEnabled: true });
+      store.open();
+      store.pushAssistantMessage('hello');
+      const saved = JSON.parse(sessionStorage.getItem(SNAPSHOT_KEY) || '{}');
+      expect(saved.chatId).toBe('test-chat-id');
+      expect(saved.chats.map((c: Chat) => c.messages[0])).toEqual(['hello']);
+    });
+
+    const SCROLL_KEY = `${SNAPSHOT_KEY}__scroll`;
+
+    it('records the scroll position under its own key without rewriting the chats', () => {
+      const { store } = makeStore({ persistChatEnabled: true, docked: true }, { persistChatEnabled: true });
+      store.open();
+      store.pushAssistantMessage('hello');
+      const chatsBefore = sessionStorage.getItem(SNAPSHOT_KEY);
+      store.saveScrollTop(77);
+      expect(sessionStorage.getItem(SNAPSHOT_KEY)).toBe(chatsBefore);
+      expect(JSON.parse(sessionStorage.getItem(SCROLL_KEY) || '{}')).toEqual({ chatId: 'test-chat-id', scrollTop: 77 });
+    });
+
+    it('does not keep a scroll position for a conversation longer than the cache holds', () => {
+      const { store } = makeStore({ persistChatEnabled: true, docked: true }, { persistChatEnabled: true });
+      store.open();
+      for (let i = 0; i < 31; i += 1) {
+        store.pushAssistantMessage(`m${i}`);
+      }
+      store.saveScrollTop(500);
+      expect(sessionStorage.getItem(SCROLL_KEY)).toBeNull();
+      expect(store.getRestoredScrollTop()).toBeUndefined();
+    });
+
+    it('writes and reads no render cache when the assistant is not docked', () => {
+      storeChatId();
+      storeSnapshot('old-chat', 50);
+      global.fetch = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.restoreIfStored();
+      expect(texts(store)).toEqual([]);
+      store.pushAssistantMessage('hello');
+      store.saveScrollTop(10);
+      expect(JSON.parse(sessionStorage.getItem(SNAPSHOT_KEY) || '{}').chats[0].messages).toEqual(['cached']);
+      expect(JSON.parse(sessionStorage.getItem(SCROLL_KEY) || '{}').scrollTop).toBe(50);
+    });
+
+    it('removes the snapshot when a new chat starts', () => {
+      const { store } = makeStore({ persistChatEnabled: true, docked: true }, { persistChatEnabled: true });
+      store.open();
+      store.pushAssistantMessage('hello');
+      expect(sessionStorage.getItem(SNAPSHOT_KEY)).not.toBeNull();
+      store.newChat();
+      expect(sessionStorage.getItem(SNAPSHOT_KEY)).toBeNull();
+    });
   });
 
   it('restoreIfStored() is idempotent: two calls trigger one history fetch', async () => {

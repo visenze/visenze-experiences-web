@@ -1,6 +1,6 @@
 import type { Root } from 'react-dom/client';
 import ViSearch, { type ProductSearchResponse, type ViSearchClient } from 'visearch-javascript-sdk';
-import type { Primitive, WidgetClient, WidgetConfig, WidgetRenderStatus } from '../wigmix-core';
+import type { DockInspection, Primitive, WidgetClient, WidgetConfig, WidgetRenderStatus } from '../wigmix-core';
 import { resetChatSessionStore } from '../components/chat/session/chat-session-map';
 import type { ErrorHandler, SuccessHandler } from '../types/function';
 import { BEST_PRODUCT_IMAGE_SYS_ATTR, LEGACY_ENDPOINT } from '../constants';
@@ -407,6 +407,7 @@ const getWidgetClient = (config: WidgetConfig, widgetType: string, widgetVersion
     forceErrorState: (): void => {}, // implemented in individual widgets
     sendChatMessage: (): void => {}, // implemented in individual widgets
     openWithMessage: (): void => {}, // implemented in individual widgets
+    inspectDocked: (): DockInspection => ({ dockedActive: false }), // implemented by widgets with a docked mode
   };
   return client;
 };

@@ -117,3 +117,98 @@ export const mergeInjectedMessages = (
   });
   return { chats: merged, trailingNextSteps: (lastInjected as InjectedMessage | null)?.nextSteps ?? null };
 };
+
+// A render cache of the conversation so a page that just loaded can paint the chat at once instead of waiting for the
+// history fetch. It is only that: the backend history replaces it as soon as it arrives. Held in sessionStorage (it belongs
+// to this tab's visit) and tied to the chat id, so it can never show a different conversation than the one being resumed.
+export interface MessageSnapshot {
+  chatId: string;
+  chats: Chat[];
+  // Kept under its own small key (see buildScrollStorageKey) so a scroll does not re-serialise every chat.
+  scrollTop?: number;
+}
+
+// The newest chats only: a long conversation with product grids would otherwise outgrow the storage quota.
+export const MAX_SNAPSHOT_CHATS = 30;
+
+export const buildSnapshotStorageKey = (chatIdStorageKey: string): string => `${chatIdStorageKey}__snapshot`;
+
+const buildScrollStorageKey = (snapshotKey: string): string => `${snapshotKey}__scroll`;
+
+// A snapshot is read back from storage and rendered, so each chat is checked for the fields the renderer relies on: an
+// entry from an older build or one edited by hand is dropped rather than allowed to crash the chat.
+const AUTHORS = ['user', 'bot', 'products', 'options'];
+const isSnapshotChat = (value: unknown): value is Chat => {
+  const chat = value as Partial<Chat> | null;
+  return !!chat
+    && typeof chat === 'object'
+    && typeof chat.chatId === 'string'
+    && typeof chat.requestId === 'string'
+    && typeof chat.author === 'string' && AUTHORS.includes(chat.author)
+    && Array.isArray(chat.messages) && chat.messages.every((message) => typeof message === 'string')
+    && (chat.products === undefined || Array.isArray(chat.products));
+};
+
+const loadScrollTop = (snapshotKey: string, chatId: string): number | undefined => {
+  try {
+    const raw = sessionStorage.getItem(buildScrollStorageKey(snapshotKey));
+    const stored = raw ? JSON.parse(raw) as { chatId?: unknown; scrollTop?: unknown } : undefined;
+    return stored && stored.chatId === chatId && typeof stored.scrollTop === 'number' ? stored.scrollTop : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export const loadMessageSnapshot = (key: string, chatId: string): MessageSnapshot | undefined => {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) {
+      return undefined;
+    }
+    const stored = JSON.parse(raw) as MessageSnapshot;
+    if (!stored || stored.chatId !== chatId || !Array.isArray(stored.chats)) {
+      return undefined;
+    }
+    return { chatId: stored.chatId, chats: stored.chats.filter(isSnapshotChat), scrollTop: loadScrollTop(key, chatId) };
+  } catch {
+    // Malformed, or storage blocked: the chat just paints when the history arrives.
+    return undefined;
+  }
+};
+
+// Only the position is written, not the chats: scrolling stops often and the chats can be large.
+export const persistScrollTop = (snapshotKey: string, chatId: string, scrollTop: number): void => {
+  try {
+    sessionStorage.setItem(buildScrollStorageKey(snapshotKey), JSON.stringify({ chatId, scrollTop }));
+  } catch {
+    // Storage blocked or full: the chat just opens at the bottom on the next page.
+  }
+};
+
+export const persistMessageSnapshot = (key: string, snapshot: MessageSnapshot): void => {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ chatId: snapshot.chatId, chats: snapshot.chats.slice(-MAX_SNAPSHOT_CHATS) }));
+  } catch {
+    // Storage blocked or full: no render cache for the next page, nothing else lost.
+    return;
+  }
+  if (snapshot.scrollTop !== undefined) {
+    persistScrollTop(key, snapshot.chatId, snapshot.scrollTop);
+  } else if (snapshot.chats.length > MAX_SNAPSHOT_CHATS) {
+    // A saved position was measured in a shorter list than the cache now stands for: do not restore it.
+    try {
+      sessionStorage.removeItem(buildScrollStorageKey(key));
+    } catch {
+      // Nothing to clean up.
+    }
+  }
+};
+
+export const removeMessageSnapshot = (key: string): void => {
+  try {
+    sessionStorage.removeItem(key);
+    sessionStorage.removeItem(buildScrollStorageKey(key));
+  } catch {
+    // Nothing to clean up.
+  }
+};
