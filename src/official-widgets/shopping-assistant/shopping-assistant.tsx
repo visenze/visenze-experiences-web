@@ -107,7 +107,18 @@ const ShoppingAssistant: FC<ShoppingAssistantProps> = ({ renderModalWithoutPorta
   // which reset chat state (including allowUserInput) synchronously and have no staggered-reveal
   // concept of their own — only a single-string playGreeting.
   const [isOpening, setIsOpening] = useState(false);
+  // The pending step of the scripted opening. Cancelled whenever the chat is reset again (e.g. the new-chat button
+  // clicked twice within ~4s), so an earlier opening's greetings aren't added on top of the new one.
+  const openingTimerRef = useRef<number>();
+  const cancelOpeningSequence = (): void => {
+    window.clearTimeout(openingTimerRef.current);
+    openingTimerRef.current = undefined;
+    setIsOpening(false);
+  };
+  useEffect(() => (): void => window.clearTimeout(openingTimerRef.current), []);
+
   const playOpeningSequence = (): void => {
+    cancelOpeningSequence();
     // The structured welcome (customizations.chatbot.welcomeScreen) replaces this scripted opening;
     // only its own optional message is narrated (never added to chat history; speakText ignores '').
     const welcome = customizations.chatbot?.welcomeScreen;
@@ -116,9 +127,10 @@ const ShoppingAssistant: FC<ShoppingAssistantProps> = ({ renderModalWithoutPorta
       return;
     }
     setIsOpening(true);
-    window.setTimeout(() => {
+    openingTimerRef.current = window.setTimeout(() => {
       chat.playGreeting(openingMessages[0]);
-      window.setTimeout(() => {
+      openingTimerRef.current = window.setTimeout(() => {
+        openingTimerRef.current = undefined;
         chat.playGreeting(openingMessages[1]);
         setIsOpening(false);
       }, 2000);
@@ -301,6 +313,8 @@ const ShoppingAssistant: FC<ShoppingAssistantProps> = ({ renderModalWithoutPorta
       return;
     }
     const [message, nextSteps, options] = openWithMessageTrigger;
+    // Only the caller's message should show: drop an opening greeting that is still on its way.
+    cancelOpeningSequence();
     if (options?.newChat) {
       chat.newChat();
     } else if (!chat.chatId) {

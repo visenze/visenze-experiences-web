@@ -1,6 +1,10 @@
 const { heroui } = require('@heroui/theme');
 const defaultTheme = require('tailwindcss/defaultTheme');
+const { usesHeroUIInputLite } = require('./webpack.lite');
+
 const widgetType = process.env.widget_dir;
+// The chatbot widgets use src/common/components/heroui-lite instead of @heroui/input (see webpack.lite.js).
+const herouiInputLite = usesHeroUIInputLite(widgetType);
 
 // Here, the HeroUI packages needed by different widget types are specified
 // so that unused packages are not unnecessarily included and increasing bundle size.
@@ -24,14 +28,25 @@ const herouiPackagesForOfficialWidgets = {
   'official-widgets/ai-search-launcher': 'input|skeleton',
 };
 
-const herouiPackagesForWidget = herouiPackagesForOfficialWidgets[widgetType]
+const herouiPackagesForWidget = (herouiPackagesForOfficialWidgets[widgetType]
   // If not found, bundle all available packages as fallback.
-  || 'accordion|checkbox|input|listbox|skeleton|slider|spinner';
+  || 'accordion|checkbox|input|listbox|skeleton|slider|spinner')
+  .split('|')
+  // heroui-lite's input has only the classes it renders, so it doesn't need HeroUI's input styles (every variant and size).
+  .filter((pkg) => !(herouiInputLite && pkg === 'input'))
+  .join('|');
 
 // Only scan the widget being built (plus shared code) so other widgets' classes are not bundled.
 // Without a widget_dir (e.g. editor tooling), scan everything.
+// heroui-lite is only scanned for the widgets built with it, so its classes don't reach the other widgets.
 const sourceContent = widgetType
-  ? ['./src/common/**/*.{html,js,ts,jsx,tsx}', `./src/${widgetType}/**/*.{html,js,ts,jsx,tsx}`]
+  ? [
+    './src/common/**/*.{html,js,ts,jsx,tsx}',
+    `./src/${widgetType}/**/*.{html,js,ts,jsx,tsx}`,
+    ...(herouiInputLite ? [] : ['!./src/common/components/heroui-lite/**']),
+    // Build-only code with no markup: words in it (e.g. `capitalize`) would otherwise become CSS classes.
+    '!./src/common/build-shims/heroui-shared-utils*',
+  ]
   : ['./src/**/*.{html,js,ts,jsx,tsx}'];
 
 const getFontObj = (configName) => {

@@ -1580,6 +1580,32 @@ describe('shopping-assistant', () => {
       expect(getTextInBody('Hi there!')).toBeNull();
       expect(getTextInBody(texts['en']['openingMessage1'])).toBeTruthy();
     });
+
+    it('shows the opening greeting once when the new-chat button is clicked several times in a row', () => {
+      renderAssistant();
+      openDialogAndWait();
+      const newChatButton = testComponent.getByRole('button', { name: texts['en']['a11yStartNewChat'], hidden: true });
+      // Each click restarts the scripted opening; the earlier clicks' greetings (still waiting on their timers) must not
+      // be added on top of the latest one.
+      [0, 1, 2].forEach(() => {
+        act(() => {
+          fireEvent.click(newChatButton);
+        });
+        act(() => {
+          jest.advanceTimersByTime(500);
+        });
+      });
+      act(() => {
+        jest.runAllTimers();
+      });
+
+      // Chat bubbles only: the screen-reader live region repeats the latest message on purpose.
+      const countInBody = (text: string): number => Array.from(document.body.querySelectorAll('div'))
+        .filter((element) => !element.closest('[aria-live]') && Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.includes(text)))
+        .length;
+      expect(countInBody(texts['en']['openingMessage1'])).toBe(1);
+      expect(countInBody(texts['en']['openingMessage2'])).toBe(1);
+    });
   });
 
   // ============================================================

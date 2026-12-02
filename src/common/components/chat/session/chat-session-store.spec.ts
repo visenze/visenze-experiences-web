@@ -10,6 +10,7 @@ import type { Chat } from '../use-chat';
 // Same technique as use-chat.spec.ts: control the SSE call directly.
 const mockFetchEventSource = jest.fn();
 jest.mock('@microsoft/fetch-event-source', () => ({
+  EventStreamContentType: 'text/event-stream',
   fetchEventSource: (...args: any[]): any => mockFetchEventSource(...args),
 }));
 
@@ -911,5 +912,56 @@ describe('ChatSessionStore surface mode and activation', () => {
     const store = makeStore();
     store.resetActivation(0);
     expect(store.getSnapshot().activation).toBeNull();
+  });
+});
+
+describe('ChatSessionStore deferred reply commit', () => {
+  type StreamOptions = { onopen: (response: unknown) => Promise<void>; onmessage: (ev: { event: string; data: string }) => void; onclose: () => void };
+
+  const makeStore = (): ChatSessionStore => {
+    const widgetConfig = createWidgetConfig(DEFAULT_CUSTOMIZATIONS, { searchSettings: { attrs_to_get: ['product_url', 'title'] } });
+    const { widgetClient } = createMockWidgetClient(widgetConfig, 'wigmix_shopping_assistant', {
+      getUid: jest.fn((cb: (uid: string) => void) => cb('test-uid')),
+      getSid: jest.fn((cb: (sid: string) => void) => cb('test-sid')),
+      generateUuid: jest.fn((cb: (uuid: string) => void) => cb('test-chat-id')),
+    });
+    const store = new ChatSessionStore();
+    store.configure({ widgetClient, widgetConfig, persistChatEnabled: false });
+    return store;
+  };
+
+  beforeEach(() => {
+    mockFetchEventSource.mockReset();
+    localStorage.clear();
+    mockFetchEventSource.mockImplementation(async (_url: string, options: StreamOptions) => {
+      await options.onopen({ ok: true, status: 200, headers: { get: (): string => 'text/event-stream' } });
+      options.onmessage({ event: 'reqid', data: JSON.stringify({ value: 'req-1' }) });
+      options.onmessage({ event: 'chat_token', data: JSON.stringify({ value: 'Hello there' }) });
+      options.onclose();
+    });
+  });
+
+  // The stream closed before the typed reply's reveal caught up, so the commit waits in the hook (deferCommit) and
+  // runs from an effect. On that same render use-chat's attach effect has just been cleaned up (all cleanups run
+  // before any effect), so the store's bridge is the no-op NULL_VOICE_BRIDGE when the commit runs. The streamed
+  // bubble must still be cleared, or the reply shows twice until the next message.
+  it('clears the reply bubble of the hook that deferred the commit, even while the bridge is detached', async () => {
+    const store = makeStore();
+    store.open();
+    let pendingCommit: (() => void) | undefined;
+    const resetReplyState = jest.fn();
+    const detach = store.attachVoice({
+      ...NULL_VOICE_BRIDGE,
+      getTypewriterLength: () => 0,
+      deferCommit: (commit) => { pendingCommit = commit; },
+      resetReplyState,
+    });
+    await store.sendMessage('hi');
+    expect(pendingCommit).toBeDefined();
+    detach();
+    pendingCommit?.();
+    expect(resetReplyState).toHaveBeenCalledTimes(1);
+    const botChats = store.getSnapshot().chats.filter((chat) => chat.author === 'bot');
+    expect(botChats.map((chat) => chat.messages[0])).toEqual(['Hello there']);
   });
 });
