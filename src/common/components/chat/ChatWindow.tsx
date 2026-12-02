@@ -323,9 +323,11 @@ const ChatWindow: FC<ChatWindowProps> = ({
   const navigationMode = useDockedNavigationMode();
   const onChatLinkClick = useChatLinkClick();
   // Memoized for the same reason as productGridClasses above: ChatRow is memoized too.
+  // Same-tab links by default only when a handler exists to take over; without one the old default (new tab) stays.
+  const hasNavigateHandler = typeof widgetConfig.callbacks?.onNavigate === 'function';
   const linkOptions = useMemo(
-    () => resolveLinkOptions(customizations, darkMode, navigationMode === 'newtab', navigationMode === 'callback'),
-    [customizations.chatbot?.links, darkMode, navigationMode],
+    () => resolveLinkOptions(customizations, darkMode, navigationMode === 'newtab', navigationMode === 'callback' && hasNavigateHandler),
+    [customizations.chatbot?.links, darkMode, navigationMode, hasNavigateHandler],
   );
 
   const errorBubbleStyle = useMemo((): CSSProperties => {

@@ -128,6 +128,10 @@ const ShoppingAssistant: FC<ShoppingAssistantProps> = ({ renderModalWithoutPorta
         warnings: navigationWarnings(configuredNavigation, widgetConfig.callbacks),
       };
     };
+    // Back to the default once this instance goes away, so the shared client never reports a panel that no longer exists.
+    return (): void => {
+      widgetClient.inspectDocked = (): DockInspection => ({ dockedActive: false });
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialogVisible, isDocked, dockLayout, navigationMode, configuredNavigation, popup?.pushSelector]);
   useEffect(() => {

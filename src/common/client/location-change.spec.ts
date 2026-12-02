@@ -77,4 +77,26 @@ describe('onLocationChange', () => {
     expect(callback).toHaveBeenCalledTimes(1);
     offAgain();
   });
+
+  // Keep after the test above: it relies on the wrapper that one left behind.
+  it('wraps history again when the host took its wrapper out, and ours with it, by restoring the function we wrapped', () => {
+    const callback = jest.fn();
+    // The state the previous test leaves: our wrapper under a host's wrapper.
+    const nativeOnce = window.history.pushState;
+    const off = onLocationChange(callback);
+    const ours = window.history.pushState;
+    const hostWrapper = function hostPush(this: History, ...args: Parameters<History['pushState']>): void {
+      ours.apply(this, args);
+    };
+    window.history.pushState = hostWrapper as unknown as History['pushState'];
+    off();
+    expect(window.history.pushState).toBe(hostWrapper);
+    // The host removes its wrapper by putting back what it wrapped around... which is ours here, so also drop ours.
+    window.history.pushState = nativeOnce;
+
+    const offAgain = onLocationChange(callback);
+    window.history.pushState({}, '', '/g');
+    expect(callback).toHaveBeenCalledTimes(1);
+    offAgain();
+  });
 });

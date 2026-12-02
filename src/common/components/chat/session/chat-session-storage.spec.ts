@@ -1,5 +1,5 @@
 import {
-  buildChatIdStorageKey, buildSnapshotStorageKey, loadMessageSnapshot, loadStoredChatId, persistChatId, persistMessageSnapshot, removeMessageSnapshot,
+  buildChatIdStorageKey, buildSnapshotStorageKey, loadMessageSnapshot, loadStoredChatId, persistChatId, persistMessageSnapshot, persistScrollTop, removeMessageSnapshot,
 } from './chat-session-storage';
 import type { Chat } from '../use-chat';
 
@@ -59,9 +59,9 @@ describe('message snapshot storage', () => {
   });
 
   it('drops chats that are not the expected shape and ignores a non-numeric scroll position', () => {
+    sessionStorage.setItem('k__scroll', JSON.stringify({ chatId: 'c1', scrollTop: 'x' }));
     sessionStorage.setItem('k', JSON.stringify({
       chatId: 'c1',
-      scrollTop: 'x',
       chats: [chat(1), null, { chatId: 'c1' }, { ...chat(2), author: 'robot' }, { ...chat(3), messages: [1] }, chat(4)],
     }));
     const loaded = loadMessageSnapshot('k', 'c1');
@@ -79,9 +79,32 @@ describe('message snapshot storage', () => {
     expect(loaded?.chats[29]?.requestId).toBe('r44');
   });
 
-  it('removes a snapshot', () => {
+  it('keeps the scroll position under its own key, so saving it does not rewrite the chats', () => {
     persistMessageSnapshot('k', { chatId: 'c1', chats: [chat(1)] });
+    const before = sessionStorage.getItem('k');
+    persistScrollTop('k', 'c1', 90);
+    expect(sessionStorage.getItem('k')).toBe(before);
+    expect(loadMessageSnapshot('k', 'c1')?.scrollTop).toBe(90);
+    expect(loadMessageSnapshot('k', 'c1')?.chats).toEqual([chat(1)]);
+  });
+
+  it('ignores a scroll position saved for another chat id', () => {
+    persistMessageSnapshot('k', { chatId: 'c1', chats: [chat(1)] });
+    persistScrollTop('k', 'other', 90);
+    expect(loadMessageSnapshot('k', 'c1')?.scrollTop).toBeUndefined();
+  });
+
+  it('drops a saved scroll position once the conversation outgrows the cache', () => {
+    persistMessageSnapshot('k', { chatId: 'c1', chats: [chat(1)] });
+    persistScrollTop('k', 'c1', 90);
+    persistMessageSnapshot('k', { chatId: 'c1', chats: Array.from({ length: 31 }, (_unused, i) => chat(i)) });
+    expect(loadMessageSnapshot('k', 'c1')?.scrollTop).toBeUndefined();
+  });
+
+  it('removes a snapshot', () => {
+    persistMessageSnapshot('k', { chatId: 'c1', chats: [chat(1)], scrollTop: 5 });
     removeMessageSnapshot('k');
+    expect(sessionStorage.getItem('k__scroll')).toBeNull();
     expect(loadMessageSnapshot('k', 'c1')).toBeUndefined();
   });
 

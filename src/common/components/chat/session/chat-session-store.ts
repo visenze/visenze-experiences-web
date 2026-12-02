@@ -25,10 +25,12 @@ import {
   loadInjectedMessages,
   loadMessageSnapshot,
   loadStoredChatId,
+  MAX_SNAPSHOT_CHATS,
   mergeInjectedMessages,
   persistChatId,
   persistInjectedMessages,
   persistMessageSnapshot,
+  persistScrollTop,
   removeMessageSnapshot,
   removeStoredItem,
 } from './chat-session-storage';
@@ -324,16 +326,33 @@ export class ChatSessionStore {
   getRestoredScrollTop = (): number | undefined => this.scrollTop;
 
   saveScrollTop(scrollTop: number): void {
-    this.scrollTop = scrollTop;
-    this.persistSnapshot();
-  }
-
-  // The render cache (see MessageSnapshot): written whenever the chat log changes, only with persistence on and a live chat.
-  private persistSnapshot(): void {
-    if (!this.configuredDeps || !this.persistChatEnabled || !this.liveChatId || this.state.chats.length === 0) {
+    // A longer conversation is cached as only its newest chats, so a pixel offset measured in the full list would land
+    // somewhere else once the full history replaces the cache: such a conversation reopens at the bottom instead.
+    if (this.state.chats.length > MAX_SNAPSHOT_CHATS) {
       return;
     }
-    persistMessageSnapshot(this.snapshotStorageKey, { chatId: this.liveChatId, chats: this.state.chats, scrollTop: this.scrollTop });
+    this.scrollTop = scrollTop;
+    if (this.snapshotEnabled) {
+      persistScrollTop(this.snapshotStorageKey, this.liveChatId, scrollTop);
+    }
+  }
+
+  // The render cache is part of docked mode's keep-the-conversation-across-pages behaviour, so other widgets (and the modal
+  // shopping assistant) that persist their chat keep painting only when the history arrives.
+  private get snapshotEnabled(): boolean {
+    return !!this.configuredDeps
+      && this.persistChatEnabled
+      && !!this.liveChatId
+      && this.widgetConfig.customizations.popup?.displayMode === 'docked';
+  }
+
+  // The render cache (see MessageSnapshot): written whenever the chat log changes, only in docked mode with persistence on
+  // and a live chat. The scroll position is not rewritten here; saveScrollTop keeps it.
+  private persistSnapshot(): void {
+    if (!this.snapshotEnabled || this.state.chats.length === 0) {
+      return;
+    }
+    persistMessageSnapshot(this.snapshotStorageKey, { chatId: this.liveChatId, chats: this.state.chats });
   }
 
   // Forgets the render cache, and takes the chats it painted back out of the log (a history that is empty or failed to load
@@ -1032,7 +1051,7 @@ export class ChatSessionStore {
     this.setChatId(storedChatId);
     persistChatId(chatIdStorageKey, storedChatId);
     // Paint the cached chat now; the history fetch below replaces it. Tied to the chat id, so only this conversation's cache.
-    const snapshot = loadMessageSnapshot(this.snapshotStorageKey, storedChatId);
+    const snapshot = this.snapshotEnabled ? loadMessageSnapshot(this.snapshotStorageKey, storedChatId) : undefined;
     if (snapshot && snapshot.chats.length > 0) {
       this.hydratedChats = new Set(snapshot.chats);
       this.scrollTop = snapshot.scrollTop;

@@ -32,9 +32,13 @@ const notify = (): void => {
 const patch = (method: HistoryMethod): void => {
   const entry = patches[method];
   if (entry.leftBehind && entry.wrapper) {
-    // Our wrapper is still in the chain under a host's own: it is live again as soon as there are subscribers.
+    // Our wrapper is still in the chain under a host's own, unless the host has since taken its wrapper out by putting the
+    // function we wrapped back: ours went with it, so history is wrapped again below.
+    if (window.history[method] !== entry.original) {
+      entry.leftBehind = false;
+      return;
+    }
     entry.leftBehind = false;
-    return;
   }
   const original = window.history[method] as HistoryFn;
   const wrapper: HistoryFn = function wrapped(this: History, ...args): void {

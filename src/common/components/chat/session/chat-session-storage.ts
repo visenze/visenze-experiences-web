@@ -124,13 +124,16 @@ export const mergeInjectedMessages = (
 export interface MessageSnapshot {
   chatId: string;
   chats: Chat[];
+  // Kept under its own small key (see buildScrollStorageKey) so a scroll does not re-serialise every chat.
   scrollTop?: number;
 }
 
 // The newest chats only: a long conversation with product grids would otherwise outgrow the storage quota.
-const MAX_SNAPSHOT_CHATS = 30;
+export const MAX_SNAPSHOT_CHATS = 30;
 
 export const buildSnapshotStorageKey = (chatIdStorageKey: string): string => `${chatIdStorageKey}__snapshot`;
+
+const buildScrollStorageKey = (snapshotKey: string): string => `${snapshotKey}__scroll`;
 
 // A snapshot is read back from storage and rendered, so each chat is checked for the fields the renderer relies on: an
 // entry from an older build or one edited by hand is dropped rather than allowed to crash the chat.
@@ -146,6 +149,16 @@ const isSnapshotChat = (value: unknown): value is Chat => {
     && (chat.products === undefined || Array.isArray(chat.products));
 };
 
+const loadScrollTop = (snapshotKey: string, chatId: string): number | undefined => {
+  try {
+    const raw = sessionStorage.getItem(buildScrollStorageKey(snapshotKey));
+    const stored = raw ? JSON.parse(raw) as { chatId?: unknown; scrollTop?: unknown } : undefined;
+    return stored && stored.chatId === chatId && typeof stored.scrollTop === 'number' ? stored.scrollTop : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 export const loadMessageSnapshot = (key: string, chatId: string): MessageSnapshot | undefined => {
   try {
     const raw = sessionStorage.getItem(key);
@@ -156,25 +169,45 @@ export const loadMessageSnapshot = (key: string, chatId: string): MessageSnapsho
     if (!stored || stored.chatId !== chatId || !Array.isArray(stored.chats)) {
       return undefined;
     }
-    const scrollTop = typeof stored.scrollTop === 'number' ? stored.scrollTop : undefined;
-    return { chatId: stored.chatId, chats: stored.chats.filter(isSnapshotChat), scrollTop };
+    return { chatId: stored.chatId, chats: stored.chats.filter(isSnapshotChat), scrollTop: loadScrollTop(key, chatId) };
   } catch {
     // Malformed, or storage blocked: the chat just paints when the history arrives.
     return undefined;
   }
 };
 
+// Only the position is written, not the chats: scrolling stops often and the chats can be large.
+export const persistScrollTop = (snapshotKey: string, chatId: string, scrollTop: number): void => {
+  try {
+    sessionStorage.setItem(buildScrollStorageKey(snapshotKey), JSON.stringify({ chatId, scrollTop }));
+  } catch {
+    // Storage blocked or full: the chat just opens at the bottom on the next page.
+  }
+};
+
 export const persistMessageSnapshot = (key: string, snapshot: MessageSnapshot): void => {
   try {
-    sessionStorage.setItem(key, JSON.stringify({ ...snapshot, chats: snapshot.chats.slice(-MAX_SNAPSHOT_CHATS) }));
+    sessionStorage.setItem(key, JSON.stringify({ chatId: snapshot.chatId, chats: snapshot.chats.slice(-MAX_SNAPSHOT_CHATS) }));
   } catch {
     // Storage blocked or full: no render cache for the next page, nothing else lost.
+    return;
+  }
+  if (snapshot.scrollTop !== undefined) {
+    persistScrollTop(key, snapshot.chatId, snapshot.scrollTop);
+  } else if (snapshot.chats.length > MAX_SNAPSHOT_CHATS) {
+    // A saved position was measured in a shorter list than the cache now stands for: do not restore it.
+    try {
+      sessionStorage.removeItem(buildScrollStorageKey(key));
+    } catch {
+      // Nothing to clean up.
+    }
   }
 };
 
 export const removeMessageSnapshot = (key: string): void => {
   try {
     sessionStorage.removeItem(key);
+    sessionStorage.removeItem(buildScrollStorageKey(key));
   } catch {
     // Nothing to clean up.
   }
