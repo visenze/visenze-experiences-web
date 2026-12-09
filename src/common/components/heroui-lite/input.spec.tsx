@@ -72,6 +72,29 @@ describe('heroui-lite input behaviour', () => {
     expect(onKeyDown.mock.calls[0][0].nativeEvent.shiftKey).toBe(true);
   });
 
+  // E.g. Escape in the chat input must not reach the dialog around it (which closes on Escape).
+  it.each([
+    ['lite Input', liteInput.Input], ['real Input', realInput.Input], ['lite Textarea', liteInput.Textarea], ['real Textarea', realInput.Textarea],
+  ] as const)('%s: a key event it handles doesn\'t reach the parent; without a handler it does', (_, Field) => {
+    const parentKeyDown = jest.fn();
+    const parentKeyUp = jest.fn();
+    const fieldKeyDown = jest.fn();
+    const renderField = (props: object): HTMLElement => render(
+      <div onKeyDown={parentKeyDown} onKeyUp={parentKeyUp}><Field aria-label='Chat' {...props} /></div>,
+    ).container.querySelector('input, textarea') as HTMLElement;
+
+    const handled = renderField({ onKeyDown: fieldKeyDown, onKeyUp: jest.fn() });
+    fireEvent.keyDown(handled, { key: 'Escape' });
+    fireEvent.keyUp(handled, { key: 'Escape' });
+    expect(fieldKeyDown).toHaveBeenCalledTimes(1);
+    expect(parentKeyDown).not.toHaveBeenCalled();
+    expect(parentKeyUp).not.toHaveBeenCalled();
+
+    const unhandled = renderField({});
+    fireEvent.keyDown(unhandled, { key: 'Escape' });
+    expect(parentKeyDown).toHaveBeenCalledTimes(1);
+  });
+
   it('focuses the input on a click on the box around it, but not on the end content', () => {
     const { input, wrapper } = setup();
     fireEvent.click(wrapper);

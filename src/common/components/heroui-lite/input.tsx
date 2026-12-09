@@ -7,12 +7,14 @@
  *
  * Renders the same elements, `data-slot`s, `data-*` state attributes and classes as HeroUI (default `variant`, `color`
  * and label placement), so the look and any custom CSS stay the same; `input.spec.tsx` compares both. Like HeroUI, the
- * focus ring only shows after keyboard use, and a click on the box around the field focuses the field.
+ * focus ring only shows after keyboard use, and a click on the box around the field focuses the field. Like HeroUI (React
+ * Aria), a key event handled by `onKeyDown` / `onKeyUp` doesn't reach the elements around the field (e.g. Escape in the
+ * chat input doesn't close the dialog it is in).
  * Not supported: `label`, `description`, `errorMessage`, `isClearable`, `isInvalid` / validation, other variants, colors
  * and sizes. Plain `disabled` / `readOnly` are passed to the element.
  */
 import { cn } from '@heroui/theme';
-import type { ChangeEvent, FocusEvent, ForwardedRef, InputHTMLAttributes, PointerEvent, ReactNode, TextareaHTMLAttributes } from 'react';
+import type { ChangeEvent, FocusEvent, ForwardedRef, InputHTMLAttributes, PointerEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, TextareaHTMLAttributes } from 'react';
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type Slot = 'base' | 'mainWrapper' | 'inputWrapper' | 'innerWrapper' | 'input';
@@ -83,6 +85,15 @@ function setRef<T>(ref: ForwardedRef<T>, value: T | null): void {
 
 type FieldElement = HTMLInputElement | HTMLTextAreaElement;
 
+// React Aria's `createEventHandler`: once the field's own handler has run, the event stops there (HeroUI widget code never
+// calls its `continuePropagation`). No handler: the event isn't touched.
+const stopAfter = <E extends FieldElement>(handler?: (event: ReactKeyboardEvent<E>) => void): ((event: ReactKeyboardEvent<E>) => void) | undefined => (
+  handler && ((event): void => {
+    handler(event);
+    event.stopPropagation();
+  })
+);
+
 interface FieldState<E extends FieldElement> {
   currentValue: string;
   fieldRef: { current: E | null };
@@ -96,9 +107,10 @@ interface FieldState<E extends FieldElement> {
 // The state and props both components share (HeroUI's `useInput`).
 const useField = <E extends FieldElement>(
   ref: ForwardedRef<E>,
-  { size = 'md', classNames, startContent, endContent, value, defaultValue, placeholder, className, onFocus, onBlur, onChange }: SharedProps & {
+  { size = 'md', classNames, startContent, endContent, value, defaultValue, placeholder, className, onFocus, onBlur, onChange, onKeyDown, onKeyUp }: SharedProps & {
     value?: unknown; defaultValue?: unknown; placeholder?: string; className?: string;
     onFocus?: (event: FocusEvent<E>) => void; onBlur?: (event: FocusEvent<E>) => void; onChange?: (event: ChangeEvent<E>) => void;
+    onKeyDown?: (event: ReactKeyboardEvent<E>) => void; onKeyUp?: (event: ReactKeyboardEvent<E>) => void;
   },
   multiline: boolean,
 ): FieldState<E> => {
@@ -186,6 +198,8 @@ const useField = <E extends FieldElement>(
         }
         onChange?.(event);
       },
+      'onKeyDown': stopAfter(onKeyDown),
+      'onKeyUp': stopAfter(onKeyUp),
     },
   };
 };
