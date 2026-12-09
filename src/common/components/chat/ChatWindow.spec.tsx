@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { IntlProvider } from 'react-intl';
 import ChatWindow from './ChatWindow';
 import type { Chat } from './use-chat';
 import { DEFAULT_CUSTOMIZATIONS } from '../../../official-widgets/ai-search-launcher/default-config';
 import { createMockWidgetClient, createWidgetConfig } from '../../test-utils';
 import { WidgetDataContext } from '../../types/contexts';
+import type { DockedNavigationMode, WidgetConfig } from '../../wigmix-core';
+import { DockedNavigationProvider } from '../docked-panel/docked-navigation';
 
 const messages = {
   a11yAssistantThinking: 'Assistant is thinking',
@@ -236,5 +238,139 @@ describe('ChatWindow links and error messages', () => {
     const errorBubble = within(screen.getByRole('log')).getByText('Something went wrong');
     expect(errorBubble.style.backgroundColor).toBe('rgb(69, 10, 10)');
     expect(errorBubble.style.borderColor).toBe('#f87171');
+  });
+});
+
+describe('ChatWindow docked navigation of chat links', () => {
+  const linkChat = (): Chat[] => [createChat({ author: 'bot', messages: ['See [your orders](https://example.com/orders)'] })];
+  const renderNav = (
+    mode: DockedNavigationMode,
+    onNavigate?: WidgetConfig['callbacks']['onNavigate'],
+    linkOverrides: Record<string, unknown> = {},
+  ): HTMLElement => {
+    const config = createWidgetConfig(
+      { ...DEFAULT_CUSTOMIZATIONS, chatbot: { ...DEFAULT_CUSTOMIZATIONS.chatbot, links: linkOverrides } },
+      { callbacks: { onNavigate } },
+    );
+    render(
+      <WidgetDataContext.Provider value={{ widgetConfig: config, widgetClient, darkMode: false, locale: 'en' }}>
+        <IntlProvider messages={messages} locale='en' defaultLocale='en'>
+          <DockedNavigationProvider mode={mode}>
+            <ChatWindow
+              isWaiting={false}
+              chats={linkChat()}
+              latestMessage=''
+              suggestions={[]}
+              showAllSuggestions={false}
+              setShowAllSuggestions={jest.fn()}
+              sendMessage={jest.fn()}
+              wishlistPids={[]}
+              setIsInWishlist={jest.fn()}
+              pwPrefix='test'
+            />
+          </DockedNavigationProvider>
+        </IntlProvider>
+      </WidgetDataContext.Provider>,
+    );
+    return screen.getByRole('link', { name: 'your orders' });
+  };
+
+  it('claims a chat-link click for a handler that returns true', () => {
+    const onNavigate = jest.fn(() => true);
+    const link = renderNav('callback', onNavigate);
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(onNavigate).toHaveBeenCalledWith(expect.objectContaining({ source: 'chat-link', url: 'https://example.com/orders' }));
+  });
+
+  it('lets the link behave as usual when the handler returns nothing', () => {
+    const link = renderNav('callback', jest.fn());
+    expect(fireEvent.click(link)).toBe(true);
+  });
+
+  it('does not call the handler for a ctrl-click', () => {
+    const onNavigate = jest.fn(() => true);
+    const link = renderNav('callback', onNavigate);
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('does not call the handler for a link that opens in a new tab', () => {
+    const onNavigate = jest.fn(() => true);
+    const link = renderNav('callback', onNavigate, { openInNewTab: true });
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(fireEvent.click(link)).toBe(true);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('never calls the handler in reload mode', () => {
+    const onNavigate = jest.fn(() => true);
+    const link = renderNav('reload', onNavigate);
+    fireEvent.click(link);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('forces a new tab in newtab mode even when links.openInNewTab is false', () => {
+    expect(renderNav('newtab', undefined, { openInNewTab: false }).getAttribute('target')).toBe('_blank');
+  });
+
+  it('keeps the configured target outside newtab mode', () => {
+    expect(renderNav('reload', undefined, { openInNewTab: false }).getAttribute('target')).toBeNull();
+  });
+});
+
+describe('ChatWindow scroll position across page loads', () => {
+  const chats = [createChat({ author: 'user', messages: ['first query'] }), createChat({ author: 'bot', messages: ['bot reply'] })];
+  const renderWithScroll = (props: { initialScrollTop?: number; onScrollTopChange?: (top: number) => void }): HTMLDivElement => {
+    render(
+      <WidgetDataContext.Provider value={{ widgetConfig, widgetClient, darkMode: false, locale: 'en' }}>
+        <IntlProvider messages={messages} locale='en' defaultLocale='en'>
+          <ChatWindow
+            isWaiting={false}
+            chats={chats}
+            latestMessage=''
+            suggestions={[]}
+            showAllSuggestions={false}
+            setShowAllSuggestions={jest.fn()}
+            sendMessage={jest.fn()}
+            wishlistPids={[]}
+            setIsInWishlist={jest.fn()}
+            pwPrefix='test'
+            {...props}
+          />
+        </IntlProvider>
+      </WidgetDataContext.Provider>,
+    );
+    return screen.getByRole('log') as HTMLDivElement;
+  };
+
+  afterEach(() => {
+    delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+    jest.useRealTimers();
+  });
+
+  it('puts the list back where the shopper left it instead of jumping to the bottom', () => {
+    // A pane with more content than fits, from the first render on, so the default jump to the bottom is observable.
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+    expect(renderWithScroll({ initialScrollTop: 120 }).scrollTop).toBe(120);
+  });
+
+  it('still follows new content to the bottom when there is nothing to restore', () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+    expect(renderWithScroll({}).scrollTop).toBe(1000);
+  });
+
+  it('reports the scroll position once the shopper stops scrolling, not on every step', () => {
+    jest.useFakeTimers();
+    const onScrollTopChange = jest.fn();
+    const log = renderWithScroll({ onScrollTopChange });
+    fireEvent.scroll(log, { target: { scrollTop: 30 } });
+    fireEvent.scroll(log, { target: { scrollTop: 77 } });
+    expect(onScrollTopChange).not.toHaveBeenCalled();
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(onScrollTopChange).toHaveBeenCalledTimes(1);
+    expect(onScrollTopChange).toHaveBeenCalledWith(77);
   });
 });

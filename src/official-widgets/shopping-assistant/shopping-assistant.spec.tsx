@@ -175,6 +175,8 @@ describe('shopping-assistant', () => {
     Element.prototype.scrollIntoView = jest.fn();
     // Otherwise a test can read a resumable chat id left in localStorage by a previous test.
     localStorage.clear();
+    // Likewise the docked state a previous test left saved as open, which would reopen the panel on mount.
+    sessionStorage.clear();
   });
 
   afterEach(() => {
@@ -831,6 +833,148 @@ describe('shopping-assistant', () => {
       expect(panel()).toBeNull();
       expect(queryModal('.wigmix-modal')).not.toBeNull();
       expect(document.body.getAttribute('style') || '').not.toContain('margin');
+    });
+
+    describe('restoring the docked state on load', () => {
+      const KEY = 'visenze_docked_state_1234';
+      const saved = (open: boolean): void => {
+        sessionStorage.setItem(KEY, JSON.stringify({ open, side: 'left', width: 380, layout: 'pushed' }));
+      };
+      beforeEach(() => sessionStorage.clear());
+      afterEach(() => sessionStorage.clear());
+
+      it('opens the docked panel on mount when the saved state says it was open', () => {
+        saved(true);
+        renderDocked();
+        act(() => {
+          jest.runAllTimers();
+        });
+        expect(panel()).not.toBeNull();
+      });
+
+      it('stays closed when the saved state says closed, or when nothing is saved', () => {
+        saved(false);
+        renderDocked();
+        expect(panel()).toBeNull();
+      });
+
+      it('ignores a malformed saved state', () => {
+        sessionStorage.setItem(KEY, '{broken');
+        renderDocked();
+        expect(panel()).toBeNull();
+      });
+
+      it('opens nothing, not even the modal, when the window is now too narrow to dock', () => {
+        setViewportWidth(600);
+        saved(true);
+        renderDocked();
+        act(() => {
+          jest.runAllTimers();
+        });
+        expect(panel()).toBeNull();
+        expect(queryModal('.wigmix-modal')).toBeNull();
+      });
+
+      it('does nothing when docked mode is not configured', () => {
+        saved(true);
+        renderAssistant();
+        act(() => {
+          jest.runAllTimers();
+        });
+        expect(panel()).toBeNull();
+        expect(queryModal('.wigmix-modal')).toBeNull();
+      });
+
+      it('resumes the stored conversation without minting a new chat id when it restores open', async () => {
+        const originalFetch = global.fetch;
+        global.fetch = jest.fn().mockResolvedValue({
+          ok: true,
+          json: (): Promise<unknown> => Promise.resolve({ result: { messages: [] } }),
+        } as unknown as Response);
+        localStorage.setItem('visenze_shopping_assistant_chat_id_1234', JSON.stringify({ chatId: 'kept-chat', timestamp: Date.now() }));
+        saved(true);
+        const { mockVisearchClient } = renderAssistant({}, 'en', {}, {
+          popup: { ...(DEFAULT_CUSTOMIZATIONS.popup as Popup), displayMode: 'docked' },
+          chatbot: { ...DEFAULT_CUSTOMIZATIONS.chatbot, persistChatEnabled: true },
+        });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(panel()).not.toBeNull();
+        expect(mockVisearchClient.generateUuid).not.toHaveBeenCalled();
+        global.fetch = originalFetch;
+        localStorage.clear();
+      });
+
+      it('saves the state when opened and saves open:false when closed', () => {
+        renderDocked({ position: 'right', dockedPanelWidth: 420 });
+        openDialogAndWait();
+        expect(JSON.parse(sessionStorage.getItem(KEY) || '{}')).toMatchObject({ open: true, side: 'right', width: 420, layout: 'pushed' });
+
+        act(() => {
+          fireEvent.click(testComponent.getByRole('button', { name: texts['en']['a11yCloseShoppingAssistant'], hidden: true }));
+        });
+        act(() => {
+          jest.runAllTimers();
+        });
+        expect(JSON.parse(sessionStorage.getItem(KEY) || '{}')).toMatchObject({ open: false });
+      });
+
+      it('keeps the saved open state when the widget is simply unmounted', () => {
+        renderDocked();
+        openDialogAndWait();
+        testComponent.unmount();
+        expect(JSON.parse(sessionStorage.getItem(KEY) || '{}')).toMatchObject({ open: true });
+      });
+    });
+
+    describe('navigation diagnostics', () => {
+      let warn: jest.SpyInstance;
+      const popupWith = (dockedNavigation?: Popup['dockedNavigation']): Partial<WidgetConfig['customizations']> => ({
+        popup: { ...(DEFAULT_CUSTOMIZATIONS.popup as Popup), displayMode: 'docked', dockedNavigation },
+      });
+      const warnings = (): string[] => warn.mock.calls.map((call) => String(call[0]));
+
+      beforeEach(() => {
+        warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      });
+      afterEach(() => warn.mockRestore());
+
+      it('warns once when callback mode has no onNavigate and names the resolved mode', () => {
+        renderAssistant({}, 'en', {}, popupWith('callback'));
+        expect(warnings().filter((m) => m.includes('onNavigate'))).toHaveLength(1);
+        expect(warnings().filter((m) => m.includes('docked navigation mode: callback'))).toHaveLength(1);
+      });
+
+      it('stays silent in the default reload mode', () => {
+        renderAssistant({}, 'en', { onProductClick: () => {} }, popupWith());
+        expect(warnings().filter((m) => m.includes('docked navigation'))).toEqual([]);
+        expect(warnings().filter((m) => m.includes('onNavigate'))).toEqual([]);
+      });
+
+      it('inspectDocked reports the resolved mode, layout and any warning while the panel is open', () => {
+        const { widgetClient } = renderAssistant({}, 'en', { onProductClick: () => {} }, popupWith('callback'));
+        expect(widgetClient.inspectDocked()).toEqual({ dockedActive: false });
+
+        openDialogAndWait();
+        const inspection = widgetClient.inspectDocked();
+        expect(inspection).toMatchObject({
+          dockedActive: true, mode: 'callback', layout: 'pushed', pushSelectorMatched: true, offsetHolding: true,
+        });
+        expect((inspection.warnings ?? []).join(' ')).toContain('onProductClick');
+      });
+
+      it('inspectDocked flags a push selector that matches nothing', () => {
+        const { widgetClient } = renderAssistant({}, 'en', {}, { popup: { ...(popupWith().popup as Popup), pushSelector: '#not-on-this-page' } });
+        openDialogAndWait();
+        expect(widgetClient.inspectDocked()).toMatchObject({ dockedActive: true, pushSelector: '#not-on-this-page', pushSelectorMatched: false, offsetHolding: false });
+      });
+
+      it('warns once when the page cannot be pushed and the panel overlays it', () => {
+        renderAssistant({}, 'en', {}, { popup: { ...(popupWith().popup as Popup), pushSelector: '#not-on-this-page' } });
+        openDialogAndWait();
+        expect(warnings().filter((m) => m.includes('overlay'))).toHaveLength(1);
+      });
     });
 
     it('uses the configured dockedZIndex', () => {

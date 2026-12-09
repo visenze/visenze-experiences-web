@@ -2,14 +2,17 @@ import { cn } from '@heroui/theme';
 import { type FC, type ReactElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import NewChatIcon from './icons/NewChatIcon';
+import { navigationWarnings, resolveNavigationMode } from '../../common/client/navigation';
 import ChatComposer from '../../common/components/chat/ChatComposer';
 import ChatWindow from '../../common/components/chat/ChatWindow';
 import useChat, { type UseChatResult } from '../../common/components/chat/use-chat';
 import { getWelcomeSpokenGreeting, isWelcomeEnabled } from '../../common/components/chat/WelcomeBlock';
+import { buildDockStateKey, loadDockState, saveDockState } from '../../common/components/docked-panel/dock-state-storage';
+import { DockedNavigationProvider } from '../../common/components/docked-panel/docked-navigation';
 import DockedPanel from '../../common/components/docked-panel/docked-panel';
 import { DEFAULT_DOCKED_MIN_WINDOW_WIDTH, resolveDockedWidth, resolvePreferredDockedWidth } from '../../common/components/docked-panel/docked-sizing';
 import useBreakpoint from '../../common/components/hooks/use-breakpoint';
-import useDockedPagePush from '../../common/components/hooks/use-docked-page-push';
+import useDockedPagePush, { DOCKED_CLASS } from '../../common/components/hooks/use-docked-page-push';
 import useViewportWidth from '../../common/components/hooks/use-viewport-width';
 import ViSenzeModal from '../../common/components/modal/visenze-modal';
 import PopupTriggerButton from '../../common/components/popup-trigger-button/PopupTriggerButton';
@@ -21,6 +24,7 @@ import SpeakerIcon from '../../common/icons/SpeakerIcon';
 import { WidgetBreakpoint } from '../../common/types/constants';
 import { WidgetDataContext } from '../../common/types/contexts';
 import type { SearchImageOrPid } from '../../common/types/image';
+import type { DockInspection } from '../../common/wigmix-core';
 
 const DEFAULT_DOCKED_WIDTH = 380;
 
@@ -94,6 +98,47 @@ const ShoppingAssistant: FC<ShoppingAssistantProps> = ({ renderModalWithoutPorta
     selector: popup?.pushSelector,
     placementId: `${appSettings.placementId}`,
   });
+  // Which mode applies right now: only while the panel is docked (the modal always navigates normally).
+  const configuredNavigation = resolveNavigationMode(popup, dockedConfigured);
+  const navigationMode = resolveNavigationMode(popup, isDocked);
+  // One-time hints for a merchant testing a mode: which mode resolved, and any setup that would leave it with no effect.
+  useEffect(() => {
+    if (configuredNavigation === 'reload') {
+      return;
+    }
+    console.warn(`[wigmix] docked navigation mode: ${configuredNavigation} (from customizations.popup.dockedNavigation)`);
+    navigationWarnings(configuredNavigation, widgetConfig.callbacks).forEach((message) => console.warn(message));
+    // Mount-only, like the other one-time setup in this component.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Console helper for merchants: widget.inspectDocked(). Re-assigned when its inputs change so it always reads the live state.
+  useEffect(() => {
+    widgetClient.inspectDocked = (): DockInspection => {
+      if (!(dialogVisible && isDocked)) {
+        return { dockedActive: false };
+      }
+      const pushSelector = popup?.pushSelector;
+      return {
+        dockedActive: true,
+        mode: navigationMode,
+        layout: dockLayout,
+        pushSelector,
+        pushSelectorMatched: !pushSelector || document.querySelector(pushSelector) !== null,
+        offsetHolding: dockLayout === 'pushed' && document.documentElement.classList.contains(DOCKED_CLASS),
+        warnings: navigationWarnings(configuredNavigation, widgetConfig.callbacks),
+      };
+    };
+    // Back to the default once this instance goes away, so the shared client never reports a panel that no longer exists.
+    return (): void => {
+      widgetClient.inspectDocked = (): DockInspection => ({ dockedActive: false });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dialogVisible, isDocked, dockLayout, navigationMode, configuredNavigation, popup?.pushSelector]);
+  useEffect(() => {
+    if (dialogVisible && isDocked && dockLayout === 'overlay') {
+      console.warn('[wigmix] the page could not be pushed aside, so the docked panel overlays it. Set customizations.popup.pushSelector to the page container.');
+    }
+  }, [dialogVisible, isDocked, dockLayout]);
   useEffect(() => {
     if (!dialogVisible) {
       setModalFallback(false);
@@ -174,6 +219,47 @@ const ShoppingAssistant: FC<ShoppingAssistantProps> = ({ renderModalWithoutPorta
     playOpeningSequence();
   };
 
+  // Docked state across page loads: a panel that was open on the previous page of this visit opens again here. Read once, at
+  // mount. A window too narrow to dock now opens nothing (a modal popping up by itself on load would be worse than a closed
+  // assistant). Declared after useChat(), so a stored chat id has already been restored and openDialog() resumes it.
+  const dockStateKey = buildDockStateKey(appSettings.placementId);
+  const [savedDockState] = useState(() => (dockedConfigured ? loadDockState(dockStateKey) : undefined));
+  useEffect(() => {
+    if (savedDockState?.open && isDocked) {
+      openDialog();
+    }
+    // Mount-only, like the other one-time setup in this component.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Saved on every change except the first run, so mounting never overwrites what the restore above just read. Unmounting
+  // writes nothing: a page unload must leave `open: true` for the next page.
+  const skipFirstDockSave = useRef(true);
+  const lastSavedDialogVisible = useRef(dialogVisible);
+  useEffect(() => {
+    const dialogToggled = lastSavedDialogVisible.current !== dialogVisible;
+    lastSavedDialogVisible.current = dialogVisible;
+    if (skipFirstDockSave.current) {
+      skipFirstDockSave.current = false;
+      return;
+    }
+    // A window that narrows below the docking size turns the panel into a modal without the visitor closing anything: that
+    // must not forget the panel was open. Only opening or closing it (or a change while it is docked) is recorded.
+    if (!dialogToggled && !isDocked) {
+      return;
+    }
+    if (dockedConfigured) {
+      saveDockState(dockStateKey, {
+        open: dialogVisible && isDocked,
+        side: dockedSide,
+        // Not docked means there is no width now; keep the last one rather than writing a meaningless 0.
+        width: dockedWidth ?? savedDockState?.width ?? 0,
+        layout: dockLayout,
+        selector: popup?.pushSelector,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dialogVisible, isDocked, dockedSide, dockedWidth, dockLayout]);
+
   const newChat = (): void => {
     chat.newChat();
     playOpeningSequence();
@@ -253,7 +339,9 @@ const ShoppingAssistant: FC<ShoppingAssistantProps> = ({ renderModalWithoutPorta
                     wishlistPids={chat.wishlistPids}
                     setIsInWishlist={chat.setIsInWishlist}
                     pwPrefix='sa'
-                    capProductImageHeight={false} />
+                    capProductImageHeight={false}
+                    initialScrollTop={chat.getRestoredScrollTop()}
+                    onScrollTopChange={chat.saveScrollTop} />
         <ChatComposer
           chat={composerChat}
           chatInputRef={chatInputRef}
@@ -361,7 +449,7 @@ const ShoppingAssistant: FC<ShoppingAssistantProps> = ({ renderModalWithoutPorta
   }
 
   return (
-      <>
+      <DockedNavigationProvider mode={navigationMode}>
         <PopupTriggerButton ref={triggerButtonRef}
                             config={customizations.popup}
                             text={intl.formatMessage({ id: 'triggerCTA' })}
@@ -405,7 +493,7 @@ const ShoppingAssistant: FC<ShoppingAssistantProps> = ({ renderModalWithoutPorta
             renderWithoutPortal={!!renderModalWithoutPortal}>
           {getScreen()}
         </ViSenzeModal>
-      </>
+      </DockedNavigationProvider>
   );
 };
 

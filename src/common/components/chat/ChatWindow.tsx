@@ -7,12 +7,14 @@ import { PRODUCT_IMAGE_MAX_HEIGHT_CLASS, USER_SCROLL_IDLE_MS } from './constants
 import { processMessageForDisplay, resolveLinkOptions } from './message-formatting';
 import ProductGrid from './ProductGrid';
 import type { Chat } from './use-chat';
+import useChatLinkClick from './use-chat-link-click';
 import WelcomeBlock, { isWelcomeEnabled } from './WelcomeBlock';
 import { FOCUS_VISIBLE_CLASSES } from '../../constants';
 import DownArrowIcon from '../../icons/DownArrowIcon';
 import { WidgetDataContext } from '../../types/contexts';
 import type { ProcessedProduct } from '../../types/product';
 import { getProductGridCssClasses, getProductGridCssConfig, getProductScrollerConfig } from '../../utils';
+import { useDockedNavigationMode } from '../docked-panel/docked-navigation';
 import useBreakpoint from '../hooks/use-breakpoint';
 
 // i18n contract: this component calls `intl.formatMessage` for the following ids, so any widget
@@ -68,6 +70,11 @@ interface ChatWindowProps {
   // assistant has no such narration overlay and wants each product image filling its card at
   // full size, as it did before adopting this shared ChatWindow, so it passes false to opt out.
   capProductImageHeight?: boolean;
+  // Where to put the message list back to when it first appears (e.g. after a page load in docked mode), instead of the
+  // default jump to the bottom. Applied once, on mount.
+  initialScrollTop?: number;
+  // Called with the list's scroll position once the shopper stops scrolling, so the host can save it for the next page.
+  onScrollTopChange?: (scrollTop: number) => void;
 }
 
 // Matches ProductsPane's column breakpoints: a fixed 2-column grid looks fine on mobile widths,
@@ -150,7 +157,7 @@ const ChatWindow: FC<ChatWindowProps> = ({
   isWaiting, chats, latestMessage, suggestions, sendMessage, showAllSuggestions, setShowAllSuggestions,
   streamingProducts = [], streamingRequestId = '', focusedProductId = null, wishlistPids, setIsInWishlist, pwPrefix,
   productDisplayMode = 'grid', activeRequestId = null, onSelectTurn, hideInitialUserMessage = false,
-  scrollAnchor = 'bottom', capProductImageHeight = true,
+  scrollAnchor = 'bottom', capProductImageHeight = true, initialScrollTop, onScrollTopChange,
 }) => {
   const { widgetConfig, darkMode } = useContext(WidgetDataContext);
   const { customizations } = widgetConfig;
@@ -203,9 +210,28 @@ const ChatWindow: FC<ChatWindowProps> = ({
     }
   }, []);
 
+  // Debounced, and for every scroll (our own auto-scrolls included): the position to bring back is wherever the list ended up.
+  const scrollSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const SCROLL_SAVE_DEBOUNCE_MS = 250;
+  useEffect(() => (): void => {
+    if (scrollSaveTimeoutRef.current) {
+      clearTimeout(scrollSaveTimeoutRef.current);
+    }
+  }, []);
+
   const handleScroll = (e: any): void => {
     const t = e.target;
     setShowBottomArrow(t.scrollHeight - t.scrollTop - t.clientHeight > 50);
+    if (onScrollTopChange) {
+      if (scrollSaveTimeoutRef.current) {
+        clearTimeout(scrollSaveTimeoutRef.current);
+      }
+      const { scrollTop } = t;
+      scrollSaveTimeoutRef.current = setTimeout((): void => {
+        scrollSaveTimeoutRef.current = null;
+        onScrollTopChange(scrollTop);
+      }, SCROLL_SAVE_DEBOUNCE_MS);
+    }
     if (isProgrammaticScrollRef.current) {
       // This scroll event is the tail of one of our own auto-scrolls settling, not the user.
       return;
@@ -259,6 +285,20 @@ const ChatWindow: FC<ChatWindowProps> = ({
     }
   }, [chats.length, latestMessage, streamingProducts.length, focusedProductOwnsScroll, scrollAnchor]);
 
+  // Declared after the auto-scroll effect above so it runs after it on mount and the restored position wins. Marking the
+  // list as user-scrolled makes the next few automatic scrolls (e.g. the fetched history replacing the cached chats) back off.
+  useEffect(() => {
+    const scrollContainer = messageScrollRef.current;
+    if (initialScrollTop === undefined || !scrollContainer) {
+      return;
+    }
+    beginProgrammaticScroll();
+    scrollContainer.scrollTop = initialScrollTop;
+    markUserScrolling();
+    // Mount-only: a one-time restore, not something to re-apply when the prop changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Memoized so ProductGrid receives the same `className`/`style` reference across renders that
   // don't actually change these inputs — otherwise every ProductGrid instance would see a
   // "changed" style prop on every ChatWindow render (e.g. a streamed token elsewhere), defeating
@@ -280,10 +320,14 @@ const ChatWindow: FC<ChatWindowProps> = ({
 
   const productImageClasses = capProductImageHeight ? PRODUCT_IMAGE_MAX_HEIGHT_CLASS : undefined;
 
+  const navigationMode = useDockedNavigationMode();
+  const onChatLinkClick = useChatLinkClick();
   // Memoized for the same reason as productGridClasses above: ChatRow is memoized too.
+  // Same-tab links by default only when a handler exists to take over; without one the old default (new tab) stays.
+  const hasNavigateHandler = typeof widgetConfig.callbacks?.onNavigate === 'function';
   const linkOptions = useMemo(
-    () => resolveLinkOptions(customizations, darkMode),
-    [customizations.chatbot?.links, darkMode],
+    () => resolveLinkOptions(customizations, darkMode, navigationMode === 'newtab', navigationMode === 'callback' && hasNavigateHandler),
+    [customizations.chatbot?.links, darkMode, navigationMode, hasNavigateHandler],
   );
 
   const errorBubbleStyle = useMemo((): CSSProperties => {
@@ -398,6 +442,7 @@ const ChatWindow: FC<ChatWindowProps> = ({
                         className={`
                           mb-2 min-w-0 max-w-7/10 break-words bg-gray-100 dark:bg-neutral-800 p-2 text-sm text-neutral-900 dark:text-neutral-100
                           rounded-lg border border-neutral-100 dark:border-neutral-800`}
+                        onClick={onChatLinkClick}
                         dangerouslySetInnerHTML={{
                           __html: processMessageForDisplay(latestMessage, linkOptions),
                         }}

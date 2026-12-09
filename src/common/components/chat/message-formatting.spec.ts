@@ -81,3 +81,16 @@ describe('resolveLinkOptions', () => {
     expect(processMessageForDisplay('[cart](/cart)', options)).toBe('[cart](/cart)');
   });
 });
+
+describe('resolveLinkOptions forceNewTab', () => {
+  it('forces openInNewTab even when it is configured off', () => {
+    const customizations = { chatbot: { links: { openInNewTab: false } } } as WidgetConfig['customizations'];
+    expect(resolveLinkOptions(customizations, false, true).openInNewTab).toBe(true);
+    expect(resolveLinkOptions(customizations, false).openInNewTab).toBe(false);
+  });
+
+  it('defaults to the same tab for callback mode, unless links.openInNewTab is set explicitly', () => {
+    expect(resolveLinkOptions({} as WidgetConfig['customizations'], false, false, true).openInNewTab).toBe(false);
+    expect(resolveLinkOptions(withLinks({ openInNewTab: true }), false, false, true).openInNewTab).toBe(true);
+  });
+});

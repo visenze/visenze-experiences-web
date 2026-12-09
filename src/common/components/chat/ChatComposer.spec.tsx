@@ -40,6 +40,8 @@ const createMockChat = (overrides: Partial<UseChatResult> = {}): UseChatResult =
   isOpen: true,
   chatId: '',
   getChatId: jest.fn(() => ''),
+  getRestoredScrollTop: jest.fn(() => undefined),
+  saveScrollTop: jest.fn(),
   open: jest.fn(),
   close: jest.fn(),
   reopen: jest.fn(),

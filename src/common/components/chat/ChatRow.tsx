@@ -5,6 +5,7 @@ import BotIcon from './BotIcon';
 import { type LinkOptions, processMessageForDisplay } from './message-formatting';
 import ProductGrid from './ProductGrid';
 import type { Chat } from './use-chat';
+import useChatLinkClick from './use-chat-link-click';
 import { FOCUS_VISIBLE_CLASSES } from '../../constants';
 import UserIcon from '../../icons/UserIcon';
 import { isImageDataUrl, isImageUrl, type SearchImageOrPid } from '../../types/image';
@@ -54,6 +55,7 @@ const ChatRow: FC<ChatRowProps> = ({
   imageClasses, productScroller, linkOptions, errorBubbleStyle,
 }) => {
   const intl = useIntl();
+  const onChatLinkClick = useChatLinkClick();
 
   return (
     <div className={cn(
@@ -101,6 +103,7 @@ const ChatRow: FC<ChatRowProps> = ({
             className='mb-2 min-w-0 break-words bg-gray-100 dark:bg-neutral-800 p-2 text-sm
               text-neutral-900 dark:text-neutral-100 rounded-lg border border-neutral-100 dark:border-neutral-800'
             style={chat.error ? errorBubbleStyle : undefined}
+            onClick={onChatLinkClick}
             dangerouslySetInnerHTML={{
               __html: processMessageForDisplay(message, linkOptions),
             }}
