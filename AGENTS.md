@@ -14,6 +14,7 @@ npm run build:staging      # build all with build=staging
 
 npm test                   # jest (sets unit_test=true); runs all *.spec.ts(x)
 npm run test:watch         # jest --watch
+npm run test:lite          # the chatbot widgets' specs with Preact + lite libraries (jest.lite.config.js)
 npx jest path/to/file.spec.tsx              # run a single test file
 npx jest -t "test name substring"           # run tests matching a name
 
@@ -72,9 +73,10 @@ Styles are injected into a per-widget Shadow DOM, not the page. `webpack.util.js
 - **`src/common/components/hooks/react-responsive-lite.ts`** instead of react-responsive: ~1.7 KB gzip. Same `useMediaQuery` for `minWidth` / `maxWidth` / `query` (what `use-breakpoint.ts` passes; the config's `ViewportWidth` only allows the two widths) and a `Context` for a fixed `width`, as the widget specs use; `react-responsive-lite.spec.tsx` runs the same tests against both. `use_react_responsive=true` builds with react-responsive instead.
 - **`src/common/build-shims/heroui-shared-utils.ts`** for HeroUI packages' own imports of `@heroui/shared-utils` (a rule from `getLiteRules` / `withLiteRules`, not a global alias): @heroui/shared-utils 2.1.3 bundles a copy of React inside itself, which the shim leaves out: ~2.6 KB gzip. Same exports (`heroui-shared-utils.spec.ts` compares them with the package). `use_heroui_shared_utils=true` skips it.
 
-Jest still runs every spec with React, react-intl, react-dropzone, react-responsive and HeroUI. Preact differences to keep in mind in code these widgets use:
+`npm test` runs every spec with React, react-intl, react-dropzone, react-responsive and HeroUI. `npm run test:lite` (`jest.lite.config.js`, also in CI) runs the four widgets' own specs again the way they ship: with the `webpack.lite.js` aliases. Its `jest-setup.lite.ts` only makes the test tools behave under Preact as under React (`act` settling promises, `fireEvent.change` also firing `input`, no clicks on disabled controls, effects on a microtask). Preact differences to keep in mind in code these widgets use:
 - HeroUI / React Aria re-wrap keyboard events, and under Preact the copy loses `key` / `code` / `shiftKey`: read them from `e.nativeEvent` in `onKeyDown` handlers on HeroUI inputs.
 - A `ref` on a function component that does not forward it gets the component object (React gives `null`): test mocks of ref-taking components must use `forwardRef`.
+- `useId()` is only unique within one root (every root starts at `P0-0`; React's ids are unique page-wide): never use it as a key outside the DOM, e.g. for a session or store.
 
 ### Shared code (`src/common/`)
 - `wigmix-core.ts` — the canonical type module. `WidgetType` enum (source of truth for all widget types), `WidgetConfig` (heavily JSDoc'd config schema), `WidgetClient`, `RecursivePartial<T>`, color/font/border types.

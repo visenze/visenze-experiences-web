@@ -49,6 +49,7 @@
     "start:ai-assistant": "export widget_dir='official-widgets/ai-assistant' && webpack-dev-server --config webpack.dev.js",
     "test": "export unit_test=true && jest",
     "test:watch": "export unit_test=true && jest --watch",
+    "test:lite": "export unit_test=true && jest -c jest.lite.config.js",
     "lint": "eslint ./src",
     "lint:fix": "eslint --fix ./src",
     "prettier": "prettier --check './src'",

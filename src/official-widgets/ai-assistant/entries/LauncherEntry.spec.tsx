@@ -466,6 +466,23 @@ describe('ai-assistant launcher entry', () => {
       expect(store.getChatId()).toBe('test-chat-id');
     });
 
+    it('mic text fallback: Enter that only confirms an IME composition does not send', () => {
+      renderLauncher();
+      openEntryPointAndWait('a11yOpenVoiceSearch');
+      const input = testComponent.getByRole('textbox', { name: texts['a11yChatInput'] });
+      act(() => {
+        fireEvent.change(input, { target: { value: '赤いドレス' } });
+      });
+      act(() => {
+        fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', isComposing: true });
+      });
+      expect(mockFetchEventSource).not.toHaveBeenCalled();
+      act(() => {
+        fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+      });
+      expect(mockFetchEventSource).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
       ['camera', 'a11yOpenImageSearch', 'image'],
       ['mic', 'a11yOpenVoiceSearch', 'mic'],

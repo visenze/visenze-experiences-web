@@ -6,6 +6,14 @@ const realFns = real as unknown as Record<string, (...args: any[]) => any>;
 const shimFns = shim as unknown as Record<string, (...args: any[]) => any>;
 
 describe('heroui-shared-utils shim', () => {
+  // The shim re-implements this version's helpers; webpack.lite.js skips it for any other. See the TODO in the shim.
+  it('is used with the @heroui/shared-utils version it was written for', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+    const { HEROUI_SHARED_UTILS_SHIM_VERSION } = require('../../../webpack.lite');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require, import/no-extraneous-dependencies
+    expect(require('@heroui/shared-utils/package.json').version).toBe(HEROUI_SHARED_UTILS_SHIM_VERSION);
+  });
+
   it('exports everything @heroui/shared-utils exports', () => {
     expect(Object.keys(shim).sort()).toEqual(Object.keys(real).sort());
   });

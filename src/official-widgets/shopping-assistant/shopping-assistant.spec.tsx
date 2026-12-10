@@ -1355,6 +1355,25 @@ describe('shopping-assistant', () => {
       expect(mockFetchEventSource).toHaveBeenCalledTimes(1);
     });
 
+    it('does not send when Enter only confirms an IME composition (Japanese, Chinese, Korean...)', () => {
+      renderAssistant();
+      openDialogAndWait();
+
+      const chatInput = testComponent.getByRole('textbox', { name: texts['en']['a11yChatInput'], hidden: true });
+      act(() => {
+        fireEvent.change(chatInput, { target: { value: 'くつ' } });
+      });
+      act(() => {
+        fireEvent.keyDown(chatInput, { key: 'Enter', code: 'Enter', isComposing: true });
+      });
+      expect(mockFetchEventSource).not.toHaveBeenCalled();
+
+      act(() => {
+        fireEvent.keyDown(chatInput, { key: 'Enter', code: 'Enter' });
+      });
+      expect(mockFetchEventSource).toHaveBeenCalledTimes(1);
+    });
+
     it('should display user message in chat after sending', () => {
       renderAssistant();
       openDialogAndWait();

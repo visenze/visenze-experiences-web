@@ -77,15 +77,39 @@ const getLiteAliases = (widgetDir, env = process.env) => {
   };
 };
 
+// The @heroui/shared-utils version the shim was written for (heroui-shared-utils.spec.ts checks the installed one).
+// With any other version the rule is skipped, so an upgrade can't silently pair the shim with a changed package.
+const HEROUI_SHARED_UTILS_SHIM_VERSION = '2.1.3';
+const installedHeroUISharedUtilsVersion = () => require('@heroui/shared-utils/package.json').version;
+
 // Extra webpack `module.rules` for the widget being built (empty for all other widgets).
-const getLiteRules = (widgetDir, env = process.env) => (
-  LITE_WIDGETS.includes(widgetDir) && env.use_heroui_shared_utils !== 'true' ? [HEROUI_SHARED_UTILS_RULE] : []
-);
+const getLiteRules = (widgetDir, env = process.env, sharedUtilsVersion = installedHeroUISharedUtilsVersion()) => {
+  if (!LITE_WIDGETS.includes(widgetDir) || env.use_heroui_shared_utils === 'true') {
+    return [];
+  }
+  if (sharedUtilsVersion !== HEROUI_SHARED_UTILS_SHIM_VERSION) {
+    console.warn(`[webpack.lite] @heroui/shared-utils is ${sharedUtilsVersion}, but its shim was written for ${HEROUI_SHARED_UTILS_SHIM_VERSION}: `
+      + 'building without the shim. Check src/common/build-shims/heroui-shared-utils.ts (see its TODO).');
+    return [];
+  }
+  return [HEROUI_SHARED_UTILS_RULE];
+};
 
-// The webpack `module` config from webpack.util.js with the widget's extra rules added.
-const withLiteRules = (webpackModule, widgetDir, env = process.env) => ({
-  ...webpackModule,
-  rules: [...getLiteRules(widgetDir, env), ...webpackModule.rules],
-});
+// The webpack `module` config from webpack.util.js with the widget's extra rules added. For these widgets, importing
+// a name a module doesn't export (e.g. `FormattedMessage` from `react-intl`, which intl-lite doesn't have) fails the
+// build, instead of a webpack warning and a crash in the browser.
+const withLiteRules = (webpackModule, widgetDir, env = process.env) => {
+  if (!LITE_WIDGETS.includes(widgetDir)) {
+    return webpackModule;
+  }
+  return {
+    ...webpackModule,
+    parser: {
+      ...webpackModule.parser,
+      javascript: { ...webpackModule.parser?.javascript, exportsPresence: 'error' },
+    },
+    rules: [...getLiteRules(widgetDir, env), ...webpackModule.rules],
+  };
+};
 
-module.exports = { LITE_WIDGETS, getLiteAliases, getLiteRules, usesHeroUIInputLite, withLiteRules };
+module.exports = { HEROUI_SHARED_UTILS_SHIM_VERSION, LITE_WIDGETS, getLiteAliases, getLiteRules, usesHeroUIInputLite, withLiteRules };

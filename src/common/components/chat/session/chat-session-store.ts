@@ -775,7 +775,7 @@ export class ChatSessionStore {
             sentences.forEach(({ chunk, revealTarget, productId }) => {
               this.voice.speak(chunk, revealTarget, productId);
             });
-            if (this.voice.hasPendingSpeech()) {
+            if (replyVoice.hasPendingSpeech()) {
               replyVoice.deferCommit(() => this.commitResponse(completedResponse, replyVoice));
             } else {
               this.setState({ isWaiting: false });

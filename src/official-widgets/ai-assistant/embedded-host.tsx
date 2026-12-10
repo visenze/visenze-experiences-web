@@ -1,4 +1,4 @@
-import { type FC, useContext, useEffect, useId } from 'react';
+import { type FC, useContext, useEffect, useState } from 'react';
 import EmbeddedEntry from './entries/EmbeddedEntry';
 import { resetChatSessionStore } from '../../common/components/chat/session/chat-session-map';
 import { WidgetDataContext } from '../../common/types/contexts';
@@ -9,6 +9,14 @@ export interface EmbeddedHostProps {
   // Test-only escape hatch (Portal + Shadow DOM is hard to query in RTL/jsdom); never set in production.
   renderWithoutPortal?: boolean;
 }
+
+// Each embedded element's own session key. Not `useId()`: every embedded element is a separate root, and Preact's
+// useId (the widget is built with Preact) gives the same id in every root, so two elements would share one session.
+let embeddedCount = 0;
+const nextEmbeddedKey = (): string => {
+  embeddedCount += 1;
+  return `embedded-${embeddedCount}`;
+};
 
 // A small stable hash (djb2) so the stored session's key survives a reload without embedding the query text in it.
 const hashScope = (value: string): string => {
@@ -25,7 +33,7 @@ const hashScope = (value: string): string => {
 // drawer (AssistantSurface) and the client triggers never see it.
 const EmbeddedHost: FC<EmbeddedHostProps> = ({ query, productId, renderWithoutPortal }) => {
   const { widgetClient } = useContext(WidgetDataContext);
-  const key = `embedded-${useId()}`;
+  const [key] = useState(nextEmbeddedKey);
   // Own session: stored and restored under its own scoped key, never shared with the conversation. Disposed (in-flight reply aborted) when this element
   // unmounts; only this element's store, never the shared one. (React StrictMode's dev double-invoke would
   // dispose and recreate the store here; the widget does not use StrictMode.)

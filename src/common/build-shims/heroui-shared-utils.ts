@@ -9,7 +9,9 @@
  * used, webpack leaves it out (the package is `sideEffects: false`).
  *
  * TODO: Written for @heroui/shared-utils 2.1.3. When @heroui/* is upgraded, check whether the package still bundles React
- * (search its dist for `react.production`); if not, remove this file and its rule in webpack.lite.js.
+ * (search its dist for `react.production`); if not, remove this file and its rule in webpack.lite.js. With any other
+ * version, webpack.lite.js skips the rule (with a build warning) and heroui-shared-utils.spec.ts fails, so the upgrade
+ * can't go unnoticed; if the shim is still needed, re-check its helpers and update HEROUI_SHARED_UTILS_SHIM_VERSION.
  */
 import { version } from 'react';
 

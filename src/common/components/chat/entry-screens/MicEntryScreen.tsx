@@ -158,7 +158,8 @@ const MicEntryScreen: FC<MicEntryScreenProps> = ({ chat, greetingText, maxDurati
             onKeyDown={(e) => {
               // HeroUI (React Aria) re-wraps keyboard events, and under Preact the copy loses `code` / `shiftKey`;
               // the native event has them under both React and Preact.
-              if (e.nativeEvent.code === 'Enter' && !e.nativeEvent.shiftKey) {
+              // Not while an IME (Japanese, Chinese, Korean...) is composing: that Enter confirms the composition.
+              if (e.nativeEvent.code === 'Enter' && !e.nativeEvent.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 handleSend();
               }
