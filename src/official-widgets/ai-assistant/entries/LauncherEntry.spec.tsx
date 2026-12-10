@@ -37,36 +37,43 @@ jest.mock('react-webcam', () => {
   };
 });
 
-jest.mock('@heroui/input', () => ({
-  // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-  Textarea: (props: any) => (
-    <div data-testid='chat-textarea-wrapper'>
-      <textarea
-        data-testid='chat-textarea'
-        aria-label={props['aria-label']}
-        value={props.value}
-        placeholder={props.placeholder}
-        onChange={props.onChange}
-        onKeyDown={props.onKeyDown}
-      />
-      {props.endContent && <div data-testid='chat-submit-button'>{props.endContent}</div>}
-    </div>
-  ),
-  // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-  Input: (props: any) => (
-    <div data-testid='chat-textarea-wrapper'>
-      <input
-        data-testid='chat-textarea'
-        aria-label={props['aria-label']}
-        value={props.value}
-        placeholder={props.placeholder}
-        onChange={props.onChange}
-        onKeyDown={props.onKeyDown}
-      />
-      {props.endContent && <div data-testid='chat-submit-button'>{props.endContent}</div>}
-    </div>
-  ),
-}));
+jest.mock('@heroui/input', () => {
+  // Forward the ref to the native element like the real HeroUI components, so the widget's focus() calls work
+  // (Preact, which the chatbot widgets are built with, hands a ref on a non-forwarding mock the component object).
+  const { forwardRef } = jest.requireActual('react');
+  return {
+    // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+    Textarea: forwardRef((props: any, ref: any) => (
+      <div data-testid='chat-textarea-wrapper'>
+        <textarea
+          ref={ref}
+          data-testid='chat-textarea'
+          aria-label={props['aria-label']}
+          value={props.value}
+          placeholder={props.placeholder}
+          onChange={props.onChange}
+          onKeyDown={props.onKeyDown}
+        />
+        {props.endContent && <div data-testid='chat-submit-button'>{props.endContent}</div>}
+      </div>
+    )),
+    // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+    Input: forwardRef((props: any, ref: any) => (
+      <div data-testid='chat-textarea-wrapper'>
+        <input
+          ref={ref}
+          data-testid='chat-textarea'
+          aria-label={props['aria-label']}
+          value={props.value}
+          placeholder={props.placeholder}
+          onChange={props.onChange}
+          onKeyDown={props.onKeyDown}
+        />
+        {props.endContent && <div data-testid='chat-submit-button'>{props.endContent}</div>}
+      </div>
+    )),
+  };
+});
 
 type Customizations = WidgetConfig['customizations'];
 type LauncherConfig = NonNullable<NonNullable<Customizations['aiAssistant']>['launcher']>;
@@ -457,6 +464,23 @@ describe('ai-assistant launcher entry', () => {
       });
       expect(mockFetchEventSource).toHaveBeenCalledTimes(1);
       expect(store.getChatId()).toBe('test-chat-id');
+    });
+
+    it('mic text fallback: Enter that only confirms an IME composition does not send', () => {
+      renderLauncher();
+      openEntryPointAndWait('a11yOpenVoiceSearch');
+      const input = testComponent.getByRole('textbox', { name: texts['a11yChatInput'] });
+      act(() => {
+        fireEvent.change(input, { target: { value: '赤いドレス' } });
+      });
+      act(() => {
+        fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', isComposing: true });
+      });
+      expect(mockFetchEventSource).not.toHaveBeenCalled();
+      act(() => {
+        fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+      });
+      expect(mockFetchEventSource).toHaveBeenCalledTimes(1);
     });
 
     it.each([

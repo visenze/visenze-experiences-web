@@ -34,6 +34,8 @@ jobs:
         run: npm ci
       - name: Run Tests
         run: npm run test -- --verbose
+      - name: Run Chatbot Widget Tests With Preact And Lite Libraries
+        run: npm run test:lite
   code_build:
     runs-on: ubuntu-latest
     steps:

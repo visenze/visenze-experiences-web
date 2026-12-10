@@ -7,6 +7,7 @@ const { DefinePlugin, IgnorePlugin, optimize } = require('webpack');
 const { env } = require('process');
 const getWebpackModule = require('./webpack.util');
 const getS3Plugin = require('./webpack.s3');
+const { getLiteAliases, withLiteRules } = require('./webpack.lite');
 
 const getWebpackConfig = () => {
   const dir = env.widget_dir;
@@ -25,7 +26,7 @@ const getWebpackConfig = () => {
       publicPath: '/',
     },
     mode: 'production',
-    module: getWebpackModule(packageName, version),
+    module: withLiteRules(getWebpackModule(packageName, version), dir),
     plugins: [
       new DefinePlugin({
         'process.env.NODE_ENV': JSON.stringify('production'),
@@ -47,6 +48,7 @@ const getWebpackConfig = () => {
     ],
     resolve: {
       extensions: ['.js', '.ts', '.tsx', '.jsx', '.css', '.scss'],
+      alias: getLiteAliases(dir),
     },
   };
 
