@@ -719,6 +719,8 @@ export class ChatSessionStore {
           } else if (ev.event === 'reqid') {
             reqIdFromResp = JSON.parse(ev.data).value;
             this.setState({ streamingRequestId: reqIdFromResp });
+            // Saved only now, under the turn's request id: a stream that fails before this event leaves no backend history
+            // for the turn either, so the card is simply not restored after a reload.
             if (productReference && messageToSend) {
               this.recordProductReference(reqIdFromResp, productReference);
             }
@@ -1273,6 +1275,8 @@ export class ChatSessionStore {
 
   // Remembers a user message's reference-product card under the request id of the turn it started, so a reload
   // can put it back on the restored message (the backend history only has the text).
+  // One small entry per message sent with a card, kept for the life of the chat (cleared on a new chat), so there is no cap
+  // like the render cache's MAX_SNAPSHOT_CHATS.
   private recordProductReference(requestId: string, reference: ProductReference): void {
     if (this.disposed || !this.persistChatEnabled || !this.liveChatId || !requestId) {
       return;

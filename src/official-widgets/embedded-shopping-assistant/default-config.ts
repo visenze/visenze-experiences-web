@@ -45,7 +45,6 @@ export const DEFAULT_TEXTS: LanguagePack = {
     a11ySendMessage: 'Send message',
     a11yScrollProductsPrev: 'Previous products',
     a11yScrollProductsNext: 'Next products',
-    productReferenceLabel: 'About:',
   },
   es: {
     seeResults: 'Ver resultados',

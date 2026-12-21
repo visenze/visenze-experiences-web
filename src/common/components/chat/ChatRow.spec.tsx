@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { IntlProvider } from 'react-intl';
 import ChatRow from './ChatRow';
 import type { Chat } from './use-chat';
-import { DEFAULT_CUSTOMIZATIONS } from '../../../official-widgets/ai-search-launcher/default-config';
+import { DEFAULT_CUSTOMIZATIONS } from '../../../official-widgets/shopping-assistant/default-config';
 import { createMockWidgetClient, createWidgetConfig } from '../../test-utils';
 import { WidgetDataContext } from '../../types/contexts';
 
@@ -13,7 +13,7 @@ const userChat = (extra: Partial<Chat> = {}): Chat => ({
 
 const renderRow = (chat: Chat, props: Partial<React.ComponentProps<typeof ChatRow>> = {}): ReturnType<typeof render> => {
   const widgetConfig = createWidgetConfig(DEFAULT_CUSTOMIZATIONS, {});
-  const { widgetClient } = createMockWidgetClient(widgetConfig, 'wigmix_ai_search_launcher');
+  const { widgetClient } = createMockWidgetClient(widgetConfig, 'wigmix_shopping_assistant');
   return render(
     <WidgetDataContext.Provider value={{ widgetConfig, widgetClient, darkMode: false, locale: 'en' }}>
       <IntlProvider messages={{}} locale='en' defaultLocale='en' onError={() => {}}>
@@ -79,5 +79,25 @@ describe('ChatRow reference product card', () => {
     unmount();
     renderRow(userChat({ productReference: { imageUrl: 'https://example.com/c.jpg' } }));
     expect(screen.getByTestId('wigmix-product-reference').querySelector('img')).toBeTruthy();
+  });
+
+  it('gives an image-only card an alt text, and none to an image next to a title', () => {
+    const { unmount } = renderRow(userChat({ productReference: { imageUrl: 'https://example.com/c.jpg' } }));
+    expect(screen.getByTestId('wigmix-product-reference').querySelector('img')?.getAttribute('alt')).toBe('Product image');
+    unmount();
+    renderRow(userChat({ productReference: product }));
+    expect(screen.getByTestId('wigmix-product-reference').querySelector('img')?.getAttribute('alt')).toBe('');
+  });
+
+  it('drops an image that fails to load, and the whole card when there is no title', () => {
+    const { unmount } = renderRow(userChat({ productReference: product }));
+    fireEvent.error(screen.getByTestId('wigmix-product-reference').querySelector('img') as HTMLImageElement);
+    expect(screen.getByTestId('wigmix-product-reference').querySelector('img')).toBeNull();
+    expect(screen.getByTestId('wigmix-product-reference').textContent).toContain('Brown Winter Coat');
+    unmount();
+    renderRow(userChat({ productReference: { imageUrl: 'https://example.com/c.jpg' } }));
+    fireEvent.error(screen.getByTestId('wigmix-product-reference').querySelector('img') as HTMLImageElement);
+    expect(screen.queryByTestId('wigmix-product-reference')).toBeNull();
+    expect(screen.getByText('Tell me about this coat')).toBeTruthy();
   });
 });

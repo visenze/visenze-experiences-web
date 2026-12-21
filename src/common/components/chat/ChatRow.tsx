@@ -1,5 +1,5 @@
 import { cn } from '@heroui/theme';
-import { type CSSProperties, type FC, memo } from 'react';
+import { type CSSProperties, type FC, memo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import BotIcon from './BotIcon';
 import { type LinkOptions, processMessageForDisplay } from './message-formatting';
@@ -8,7 +8,7 @@ import type { Chat } from './use-chat';
 import useChatLinkClick from './use-chat-link-click';
 import { FOCUS_VISIBLE_CLASSES } from '../../constants';
 import UserIcon from '../../icons/UserIcon';
-import { isImageDataUrl, isImageUrl, type SearchImageOrPid } from '../../types/image';
+import { isImageDataUrl, isImageUrl, type ProductReference, type SearchImageOrPid } from '../../types/image';
 import type { ProductScrollerConfig } from '../../utils';
 import ChatAddToCartOptions from '../add-to-cart-options/ChatAddToCartOptions';
 
@@ -50,6 +50,41 @@ const getFile = (image: SearchImageOrPid | undefined): string => {
     return image.imgUrl;
   }
   return '';
+};
+
+// The reference-product card above a user message (see `Pid.product`). A product image that fails to load (broken or
+// expired URL) is dropped instead of showing the browser's broken-image icon; without a title the card goes with it.
+const ProductReferenceCard: FC<{ reference: ProductReference; display?: ProductReferenceDisplay }> = ({ reference, display }) => {
+  const intl = useIntl();
+  const [imageFailed, setImageFailed] = useState(false);
+  const imageUrl = imageFailed ? undefined : reference.imageUrl;
+  if (!imageUrl && !reference.title) {
+    return null;
+  }
+  return (
+    <div
+      className='mb-2 flex min-w-0 items-center gap-2 rounded-md bg-white/15 p-1.5 dark:bg-black/10'
+      style={display?.style}
+      data-testid='wigmix-product-reference'
+    >
+      {imageUrl && (
+        <img
+          src={imageUrl}
+          // The title is read next to it; an image-only card has nothing else to describe the product.
+          alt={reference.title ? '' : intl.formatMessage({ id: 'productReferenceImageAlt', defaultMessage: 'Product image' })}
+          loading='lazy'
+          className='size-10 shrink-0 rounded object-cover'
+          onError={() => setImageFailed(true)}
+        />
+      )}
+      <span className='min-w-0 text-xs leading-snug'>
+        <span className='font-semibold'>
+          {reference.label || display?.label || intl.formatMessage({ id: 'productReferenceLabel', defaultMessage: 'About:' })}
+        </span>
+        {reference.title && <span className='line-clamp-2 break-words'> {reference.title}</span>}
+      </span>
+    </div>
+  );
 };
 
 // One turn of the conversation (a user message, bot reply, or product results). Split out of
@@ -95,28 +130,7 @@ const ChatRow: FC<ChatRowProps> = ({
               rounded-lg border border-neutral-100 dark:border-neutral-800'
           >
             {cidx === 0 && chat.productReference && productReferenceDisplay?.show !== false && (
-              <div
-                className='mb-2 flex min-w-0 items-center gap-2 rounded-md bg-white/15 p-1.5 dark:bg-black/10'
-                style={productReferenceDisplay?.style}
-                data-testid='wigmix-product-reference'
-              >
-                {chat.productReference.imageUrl && (
-                  <img
-                    src={chat.productReference.imageUrl}
-                    alt=''
-                    loading='lazy'
-                    className='size-10 shrink-0 rounded object-cover'
-                  />
-                )}
-                <span className='min-w-0 text-xs leading-snug'>
-                  <span className='font-semibold'>
-                    {chat.productReference.label
-                      || productReferenceDisplay?.label
-                      || intl.formatMessage({ id: 'productReferenceLabel', defaultMessage: 'About:' })}
-                  </span>
-                  {chat.productReference.title && <span className='line-clamp-2 break-words'> {chat.productReference.title}</span>}
-                </span>
-              </div>
+              <ProductReferenceCard reference={chat.productReference} display={productReferenceDisplay} />
             )}
             {message}
           </div>
