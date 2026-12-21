@@ -345,6 +345,42 @@ with the `sendChatMessage` method, optionally together with an image (URL or pro
 visenzeWidget.sendChatMessage('red sneakers');
 ```
 
+#### Showing the product a message is about
+
+When the message is about a specific product, pass its details together with the product ID and the chat draws a small
+reference card (thumbnail, label and title) above the message, inside the same bubble. `product` is optional and purely
+presentational: only the `pid` is sent to the backend. Messages sent without `product` look exactly as before.
+
+```ts
+visenzeWidget.sendChatMessage('Tell me about this Men\'s Brown Regular Fit Stamped Winter Coat.', {
+  pid: '10625003',
+  product: {
+    title: 'Men\'s Brown Regular Fit Stamped Winter Coat', // at least one of title / imageUrl is needed
+    imageUrl: 'https://example.com/coat.jpg',
+    label: 'About:', // optional, overrides the label for this message only
+  },
+});
+```
+
+The card survives a page reload when chat persistence is on. Customize it under `customizations.chatbot.productReference`
+(all fields optional; supported by `shopping-assistant` and `ai-assistant`, the widgets that implement `sendChatMessage`):
+
+```ts
+customizations: {
+  chatbot: {
+    productReference: {
+      show: true,              // false: never draw the card (the pid is still sent)
+      label: 'About:',         // or change the `productReferenceLabel` text through localization.text
+      backgroundColor: 'rgba(255, 255, 255, 0.15)',
+      backgroundColorDark: 'rgba(0, 0, 0, 0.1)',
+      fontColor: '#FFFFFF',
+      fontColorDark: '#1F2937',
+      border: { width: 1, color: '#FFFFFF', colorDark: '#1F2937', radius: 6 },
+    },
+  },
+},
+```
+
 To open the chat with a message from the **assistant** instead (e.g. a proactive greeting or a follow-up prompt from your page),
 use the `openWithMessage` method (available since 1.0.37, `shopping-assistant` only; it is a no-op in other widgets):
 

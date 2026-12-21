@@ -541,6 +541,82 @@ describe('ChatSessionStore actions', () => {
     expect(store.getSnapshot().chats[0]?.image).toBeUndefined();
   });
 
+  describe('reference product card', () => {
+    const product = { title: 'Brown Winter Coat', imageUrl: 'https://example.com/coat.jpg' };
+    const PRODUCT_REFS_KEY = 'visenze_shopping_assistant_chat_id_1234__productrefs';
+
+    it('keeps the product on the user chat, still sends only the pid, and draws no image', () => {
+      const { store } = makeStore();
+      store.sendChatMessage('Tell me about this coat', { pid: 'p2', product });
+      expect(calledParams().get('pid')).toBe('p2');
+      expect(calledParams().toString()).not.toContain('Winter');
+      const chat = store.getSnapshot().chats[0];
+      expect(chat.productReference).toEqual(product);
+      expect(chat.image).toBeUndefined();
+    });
+
+    it('leaves messages without product details exactly as before', () => {
+      const { store } = makeStore();
+      store.sendChatMessage('tell me more', { pid: 'p2' });
+      store.sendChatMessage('hello');
+      store.getSnapshot().chats.forEach((chat) => expect(chat).not.toHaveProperty('productReference'));
+    });
+
+    it('ignores a malformed product and keeps only usable fields', () => {
+      const { store } = makeStore();
+      store.sendChatMessage('a', { pid: 'p1', product: { title: '   ' } as never });
+      store.sendChatMessage('b', { pid: 'p1', product: 'nope' as never });
+      store.sendChatMessage('c', { pid: 'p1', product: { title: 'Coat', imageUrl: 42 as never } });
+      const chats = store.getSnapshot().chats;
+      expect(chats[0]).not.toHaveProperty('productReference');
+      expect(chats[1]).not.toHaveProperty('productReference');
+      expect(chats[2].productReference).toEqual({ title: 'Coat' });
+    });
+
+    it('stores the product under the reply request id and puts it back on the restored user message', async () => {
+      // The module mock above has no EventStreamContentType, so skip onopen and emit the reqid event directly.
+      mockFetchEventSource.mockImplementation(async (_url: string, options: { onmessage: (e: { event: string; data: string }) => void }) => {
+        options.onmessage({ event: 'reqid', data: JSON.stringify({ value: 'req-1' }) });
+      });
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.sendChatMessage('Tell me about this coat', { pid: 'p2', product });
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      expect(JSON.parse(localStorage.getItem(PRODUCT_REFS_KEY) as string)).toEqual({ chatId: 'test-chat-id', references: { 'req-1': product } });
+
+      global.fetch = jest.fn(() => Promise.resolve({
+        ok: true,
+        json: (): Promise<unknown> => Promise.resolve({
+          result: {
+            messages: [
+              { reqid: 'req-1', type: 'human', message: 'Tell me about this coat' },
+              { reqid: 'req-1', type: 'ai', message: 'Nice coat!' },
+              { reqid: 'req-2', type: 'human', message: 'anything else' },
+            ],
+          },
+        }),
+      })) as unknown as typeof fetch;
+      localStorage.setItem('visenze_shopping_assistant_chat_id_1234', JSON.stringify({ chatId: 'test-chat-id', timestamp: Date.now() }));
+      const { store: reloaded } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      reloaded.restoreIfStored();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      const chats = reloaded.getSnapshot().chats;
+      expect(chats[0]).toEqual(expect.objectContaining({ author: 'user', productReference: product }));
+      expect(chats[2]).toEqual(expect.objectContaining({ author: 'user', messages: ['anything else'] }));
+      expect(chats[2]).not.toHaveProperty('productReference');
+    });
+
+    it('drops the stored cards when a new chat starts', async () => {
+      localStorage.setItem(PRODUCT_REFS_KEY, JSON.stringify({ chatId: 'x', references: { r: product } }));
+      const { store } = makeStore({ persistChatEnabled: true }, { persistChatEnabled: true });
+      store.newChat();
+      expect(localStorage.getItem(PRODUCT_REFS_KEY)).toBeNull();
+    });
+  });
+
   describe('with a history restore pending', () => {
     const STORAGE_KEY = 'visenze_shopping_assistant_chat_id_1234';
     const historyResponse = (messages: unknown[]): Response => ({

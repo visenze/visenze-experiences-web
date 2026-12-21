@@ -10,7 +10,9 @@ import {
 import { getManualEndpoint, resolveBaseEndpoint, usesCloudPaths } from '../../../client/endpoint';
 import { DEFAULT_LOCALE } from '../../../default-configs';
 import { getLocaleTexts } from '../../../locales/locale';
-import { isImageFile, isImageUrl, isPid, type SearchImageOrPid } from '../../../types/image';
+import {
+  isImageFile, isImageUrl, isPid, normalizeProductReference, type ProductReference, type SearchImageOrPid,
+} from '../../../types/image';
 import type { ProcessedProduct } from '../../../types/product';
 import { Actions, Category } from '../../../types/tracking-constants';
 import { getBestImageSysAttrsToGet, getFlattenProduct } from '../../../utils';
@@ -20,16 +22,19 @@ import type { BreadcrumbTurn, Chat, ChatErrorKind } from '../use-chat';
 import {
   buildChatIdStorageKey,
   buildInjectedStorageKey,
+  buildProductReferenceStorageKey,
   buildSnapshotStorageKey,
   type InjectedMessage,
   loadInjectedMessages,
   loadMessageSnapshot,
+  loadProductReferences,
   loadStoredChatId,
   MAX_SNAPSHOT_CHATS,
   mergeInjectedMessages,
   persistChatId,
   persistInjectedMessages,
   persistMessageSnapshot,
+  persistProductReferences,
   persistScrollTop,
   removeMessageSnapshot,
   removeStoredItem,
@@ -190,6 +195,8 @@ export class ChatSessionStore {
   // localStorage beside the chat id (same lifecycle) so a reload can restore them. Mirrored here so
   // consecutive injections (state updates are async) append correctly.
   private injectedMessages: InjectedMessage[] = [];
+  // Reference-product cards of this conversation's user messages, by the request id of the turn they started.
+  private productReferences: Record<string, ProductReference> = {};
   // requestId of the last backend message in the live conversation — the marker for injections.
   private lastRequestId = '';
 
@@ -369,6 +376,10 @@ export class ChatSessionStore {
     if (this.state.chats.length === 0) {
       this.setState({ hasStartedChat: false });
     }
+  }
+
+  private get productReferenceStorageKey(): string {
+    return buildProductReferenceStorageKey(this.chatIdStorageKey);
   }
 
   // Replaces use-chat.ts's `chatIdRef.current = id; setChatIdVersion(...)` pair.
@@ -562,6 +573,8 @@ export class ChatSessionStore {
     // image, so it is never drawn in the chat or uploaded.
     const messagePid = secondArg && isPid(secondArg) ? secondArg.pid : undefined;
     const imageToSend = messagePid ? undefined : secondArg;
+    // Details of that product, shown as a card above the message (never sent to the backend).
+    const productReference = secondArg && isPid(secondArg) ? normalizeProductReference(secondArg.product) : undefined;
     if (!messageToSend && !imageToSend) {
       return;
     }
@@ -603,6 +616,7 @@ export class ChatSessionStore {
           author: 'user',
           messages: messageToSend ? [messageToSend] : [],
           image: imageToSend,
+          ...(productReference && messageToSend ? { productReference } : {}),
         },
       ],
     }));
@@ -705,6 +719,11 @@ export class ChatSessionStore {
           } else if (ev.event === 'reqid') {
             reqIdFromResp = JSON.parse(ev.data).value;
             this.setState({ streamingRequestId: reqIdFromResp });
+            // Saved only now, under the turn's request id: a stream that fails before this event leaves no backend history
+            // for the turn either, so the card is simply not restored after a reload.
+            if (productReference && messageToSend) {
+              this.recordProductReference(reqIdFromResp, productReference);
+            }
           } else if (ev.event === 'chat_token') {
             if (!willSpeakReply || !this.voice.isVoiceReadingEnabledNow()) {
               this.setState({ isWaiting: false });
@@ -912,6 +931,7 @@ export class ChatSessionStore {
           requestId: historyMessage.reqid,
           author: 'user',
           messages: [historyMessage.message],
+          ...(this.productReferences[historyMessage.reqid] ? { productReference: this.productReferences[historyMessage.reqid] } : {}),
         });
         return;
       }
@@ -984,6 +1004,7 @@ export class ChatSessionStore {
     // appended to this.injectedMessages), so it must not be merged in a second time.
     const storedInjected = loadInjectedMessages(this.injectedStorageKey, chatIdToRestore);
     this.injectedMessages = storedInjected;
+    this.productReferences = loadProductReferences(this.productReferenceStorageKey, chatIdToRestore);
     this.fetchChatHistory(chatIdToRestore, storedInjected)
       .then((restored) => {
         if (isStale()) {
@@ -1019,6 +1040,7 @@ export class ChatSessionStore {
         removeStoredItem(chatIdStorageKey);
         removeStoredItem(this.injectedStorageKey);
         this.discardSnapshot();
+        removeStoredItem(this.productReferenceStorageKey);
       })
       .catch((err: unknown) => {
         console.error(err);
@@ -1029,6 +1051,7 @@ export class ChatSessionStore {
         removeStoredItem(chatIdStorageKey);
         removeStoredItem(this.injectedStorageKey);
         this.discardSnapshot();
+        removeStoredItem(this.productReferenceStorageKey);
       })
       .finally(() => {
         if (isStale() || this.sendCount !== sendCountAtStart) {
@@ -1078,12 +1101,14 @@ export class ChatSessionStore {
     this.preBreadcrumbActiveId = null;
     // A fresh conversation starts with no injected messages of its own.
     this.injectedMessages = [];
+    this.productReferences = {};
     this.lastRequestId = '';
     this.hydratedChats = new Set();
     this.scrollTop = undefined;
     if (this.persistChatEnabled) {
       removeStoredItem(this.injectedStorageKey);
       removeMessageSnapshot(this.snapshotStorageKey);
+      removeStoredItem(this.productReferenceStorageKey);
     }
     this.setState({ chats: [] });
     this.setState({ breadcrumbs: [] });
@@ -1246,6 +1271,18 @@ export class ChatSessionStore {
     }
     this.injectedMessages = [...this.injectedMessages, { text, nextSteps, afterRequestId: this.lastRequestId }];
     persistInjectedMessages(this.injectedStorageKey, this.liveChatId, this.injectedMessages);
+  }
+
+  // Remembers a user message's reference-product card under the request id of the turn it started, so a reload
+  // can put it back on the restored message (the backend history only has the text).
+  // One small entry per message sent with a card, kept for the life of the chat (cleared on a new chat), so there is no cap
+  // like the render cache's MAX_SNAPSHOT_CHATS.
+  private recordProductReference(requestId: string, reference: ProductReference): void {
+    if (this.disposed || !this.persistChatEnabled || !this.liveChatId || !requestId) {
+      return;
+    }
+    this.productReferences = { ...this.productReferences, [requestId]: reference };
+    persistProductReferences(this.productReferenceStorageKey, this.liveChatId, this.productReferences);
   }
 
   playGreeting(text: string): void {

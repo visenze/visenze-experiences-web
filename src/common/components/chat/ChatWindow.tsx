@@ -2,7 +2,8 @@ import { cn } from '@heroui/theme';
 import { type CSSProperties, type FC, Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import BotIcon from './BotIcon';
-import ChatRow from './ChatRow';
+import { buildBoxStyle } from './box-style';
+import ChatRow, { type ProductReferenceDisplay } from './ChatRow';
 import { PRODUCT_IMAGE_MAX_HEIGHT_CLASS, USER_SCROLL_IDLE_MS } from './constants';
 import { processMessageForDisplay, resolveLinkOptions } from './message-formatting';
 import ProductGrid from './ProductGrid';
@@ -330,22 +331,19 @@ const ChatWindow: FC<ChatWindowProps> = ({
     [customizations.chatbot?.links, darkMode, navigationMode, hasNavigateHandler],
   );
 
-  const errorBubbleStyle = useMemo((): CSSProperties => {
-    const errorMessage = customizations.chatbot?.errorMessage;
-    const backgroundColor = darkMode ? errorMessage?.backgroundColorDark : errorMessage?.backgroundColor;
-    const color = darkMode ? errorMessage?.fontColorDark : errorMessage?.fontColor;
-    const border = errorMessage?.border;
+  const errorBubbleStyle = useMemo(
+    (): CSSProperties => buildBoxStyle(customizations.chatbot?.errorMessage, darkMode),
+    [customizations.chatbot?.errorMessage, darkMode],
+  );
+
+  const productReferenceDisplay = useMemo((): ProductReferenceDisplay => {
+    const reference = customizations.chatbot?.productReference;
     return {
-      ...(backgroundColor ? { backgroundColor } : {}),
-      ...(color ? { color } : {}),
-      ...(border ? {
-        borderWidth: `${border.width}px`,
-        borderStyle: 'solid',
-        borderColor: darkMode ? border.colorDark : border.color,
-        ...(border.radius !== undefined ? { borderRadius: `${border.radius}px` } : {}),
-      } : {}),
+      show: reference?.show !== false,
+      label: reference?.label,
+      style: buildBoxStyle(reference, darkMode),
     };
-  }, [customizations.chatbot?.errorMessage, darkMode]);
+  }, [customizations.chatbot?.productReference, darkMode]);
 
   const getAccessibleStatus = (): string => {
     if (isWaiting) {
@@ -415,6 +413,7 @@ const ChatWindow: FC<ChatWindowProps> = ({
                 productScroller={productScroller}
                 linkOptions={linkOptions}
                 errorBubbleStyle={errorBubbleStyle}
+                productReferenceDisplay={productReferenceDisplay}
               />
             );
           })}

@@ -1,5 +1,5 @@
 import { cn } from '@heroui/theme';
-import { type CSSProperties, type FC, memo } from 'react';
+import { type CSSProperties, type FC, memo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import BotIcon from './BotIcon';
 import { type LinkOptions, processMessageForDisplay } from './message-formatting';
@@ -8,7 +8,7 @@ import type { Chat } from './use-chat';
 import useChatLinkClick from './use-chat-link-click';
 import { FOCUS_VISIBLE_CLASSES } from '../../constants';
 import UserIcon from '../../icons/UserIcon';
-import { isImageDataUrl, isImageUrl, type SearchImageOrPid } from '../../types/image';
+import { isImageDataUrl, isImageUrl, type ProductReference, type SearchImageOrPid } from '../../types/image';
 import type { ProductScrollerConfig } from '../../utils';
 import ChatAddToCartOptions from '../add-to-cart-options/ChatAddToCartOptions';
 
@@ -29,6 +29,14 @@ interface ChatRowProps {
   linkOptions: LinkOptions;
   // Applied to a failed-reply message's bubble (chat.error), on top of the normal bubble style.
   errorBubbleStyle?: CSSProperties;
+  // Appearance of the reference-product card (customizations.chatbot.productReference). Unset means defaults.
+  productReferenceDisplay?: ProductReferenceDisplay;
+}
+
+export interface ProductReferenceDisplay {
+  show: boolean;
+  label?: string;
+  style?: CSSProperties;
 }
 
 const getFile = (image: SearchImageOrPid | undefined): string => {
@@ -44,6 +52,41 @@ const getFile = (image: SearchImageOrPid | undefined): string => {
   return '';
 };
 
+// The reference-product card above a user message (see `Pid.product`). A product image that fails to load (broken or
+// expired URL) is dropped instead of showing the browser's broken-image icon; without a title the card goes with it.
+const ProductReferenceCard: FC<{ reference: ProductReference; display?: ProductReferenceDisplay }> = ({ reference, display }) => {
+  const intl = useIntl();
+  const [imageFailed, setImageFailed] = useState(false);
+  const imageUrl = imageFailed ? undefined : reference.imageUrl;
+  if (!imageUrl && !reference.title) {
+    return null;
+  }
+  return (
+    <div
+      className='mb-2 flex min-w-0 items-center gap-2 rounded-md bg-white/15 p-1.5 dark:bg-black/10'
+      style={display?.style}
+      data-testid='wigmix-product-reference'
+    >
+      {imageUrl && (
+        <img
+          src={imageUrl}
+          // The title is read next to it; an image-only card has nothing else to describe the product.
+          alt={reference.title ? '' : intl.formatMessage({ id: 'productReferenceImageAlt', defaultMessage: 'Product image' })}
+          loading='lazy'
+          className='size-10 shrink-0 rounded object-cover'
+          onError={() => setImageFailed(true)}
+        />
+      )}
+      <span className='min-w-0 text-xs leading-snug'>
+        <span className='font-semibold'>
+          {reference.label || display?.label || intl.formatMessage({ id: 'productReferenceLabel', defaultMessage: 'About:' })}
+        </span>
+        {reference.title && <span className='line-clamp-2 break-words'> {reference.title}</span>}
+      </span>
+    </div>
+  );
+};
+
 // One turn of the conversation (a user message, bot reply, or product results). Split out of
 // ChatWindow and memoized so historical turns skip re-rendering while an in-progress reply
 // streams in — without this, every past turn (including re-running processMessageForDisplay's
@@ -52,7 +95,7 @@ const getFile = (image: SearchImageOrPid | undefined): string => {
 const ChatRow: FC<ChatRowProps> = ({
   chat, focusedProductId, streamingRequestId, wishlistPids, setIsInWishlist, pwPrefix,
   productDisplayMode, activeRequestId, onSelectTurn, productGridClasses, productGridCssConfig,
-  imageClasses, productScroller, linkOptions, errorBubbleStyle,
+  imageClasses, productScroller, linkOptions, errorBubbleStyle, productReferenceDisplay,
 }) => {
   const intl = useIntl();
   const onChatLinkClick = useChatLinkClick();
@@ -86,6 +129,9 @@ const ChatRow: FC<ChatRowProps> = ({
             className='mb-2 min-w-0 break-words bg-sky-900 dark:bg-sky-100 p-2 text-sm text-white dark:text-neutral-800
               rounded-lg border border-neutral-100 dark:border-neutral-800'
           >
+            {cidx === 0 && chat.productReference && productReferenceDisplay?.show !== false && (
+              <ProductReferenceCard reference={chat.productReference} display={productReferenceDisplay} />
+            )}
             {message}
           </div>
           <div className='size-8 rounded-full flex items-center justify-center flex-shrink-0
