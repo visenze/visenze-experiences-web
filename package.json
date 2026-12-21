@@ -49,12 +49,23 @@
     "start:ai-assistant": "export widget_dir='official-widgets/ai-assistant' && webpack-dev-server --config webpack.dev.js",
     "test": "export unit_test=true && jest",
     "test:watch": "export unit_test=true && jest --watch",
+    "e2e": "node e2e/scripts/run.mjs",
+    "e2e:ui": "node e2e/scripts/run.mjs --fast --ui",
+    "e2e:visual": "node e2e/scripts/run.mjs --visual",
+    "e2e:visual:update": "node e2e/scripts/run.mjs --visual --update",
+    "e2e:live": "node e2e/scripts/run.mjs --live",
+    "e2e:report": "playwright show-report playwright-report",
+    "e2e:history": "node e2e/scripts/history.mjs serve",
+    "e2e:new": "node e2e/scripts/new.mjs",
+    "e2e:docs": "node e2e/scripts/generate-test-cases.mjs",
+    "e2e:docs:check": "node e2e/scripts/generate-test-cases.mjs --check",
     "lint": "eslint ./src",
     "lint:fix": "eslint --fix ./src",
     "prettier": "prettier --check './src'",
     "prettier:fix": "prettier --write './src'",
     "type-check": "tsc -p tsconfig.json",
-    "prepare": "husky"
+    "prepare": "husky",
+    "e2e:real": "node e2e/scripts/run.mjs --real"
   },
   "repository": {
     "type": "git",
@@ -94,11 +105,13 @@
     "visearch-javascript-sdk": "^5.2.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@babel/plugin-transform-class-properties": "^7.25.9",
     "@babel/plugin-transform-runtime": "^7.26.8",
     "@babel/preset-env": "^7.26.8",
     "@babel/preset-react": "^7.26.3",
     "@babel/preset-typescript": "^7.26.0",
+    "@playwright/test": "^1.65.2",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.2.0",

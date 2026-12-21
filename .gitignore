@@ -76,3 +76,10 @@ superpowers/
 
 # git worktrees
 .worktrees/
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+# Real-backend credentials for live e2e tests (see e2e/credentials.example.json)
+e2e/credentials.json
+e2e-history/

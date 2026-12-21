@@ -8,6 +8,7 @@ module.exports = module.exports = {
   testEnvironment: 'jsdom',
   testPathIgnorePatterns: [
     '<rootDir>/dist/',
+    '<rootDir>/e2e/',
   ],
   setupFiles: [
     './jest-setup.ts',

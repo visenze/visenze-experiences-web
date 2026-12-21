@@ -39,7 +39,7 @@ module.exports = {
       files: ['*.ts', '*.tsx'],
       parser: '@typescript-eslint/parser',
       parserOptions: {
-        project: ['./tsconfig.json'],
+        project: ['./tsconfig.json', './e2e/tsconfig.json'],
         tsconfigRootDir: __dirname,
         ecmaFeatures: {
           jsx: true,
@@ -124,6 +124,13 @@ module.exports = {
         'tailwindcss/no-contradicting-classname': 'error',
       },
       plugins: ['tailwindcss'],
+    },
+    {
+      // Playwright specs: non-null assertions on located elements are idiomatic
+      files: ['e2e/**/*.ts'],
+      rules: {
+        '@typescript-eslint/no-non-null-assertion': 'off',
+      },
     },
   ],
 };

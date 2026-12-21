@@ -1,0 +1,13 @@
+{
+  "ai-assistant": {
+    "code": "AA",
+    "selector": "e2e-widget",
+    "entries": [
+      { "id": "basic", "label": "Basic entry (trigger button and chat drawer)" },
+      { "id": "prompt-box", "label": "Prompt box entry" },
+      { "id": "launcher", "label": "Launcher entry (AI Mode, image and voice search)" },
+      { "id": "embedded", "label": "Embedded entry (AI overview)" },
+      { "id": "shared", "label": "Shared by all entries (chat window, voice, appearance, accessibility, real backend)" }
+    ]
+  }
+}
