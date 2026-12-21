@@ -9,8 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Chat widgets: `sendChatMessage(message, { pid, product: { title, imageUrl, label? } })` draws a reference-product card above the user's message, configurable under `customizations.chatbot.productReference` (`show`, `label`, colors, `border`). Messages without `product` are unchanged; the card is restored after a reload.
-
 ### Fixed
 
 
@@ -30,6 +28,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Chore
+
+## [1.0.45](https://github.com/visenze/visenze-experiences-web/compare/1.0.44...1.0.45)
+
+<!-- BEGIN visenze-experiences-web 1.0.45 -->
+
+### Added
+
+- Chat widgets: `sendChatMessage(message, { pid, product: { title, imageUrl, label? } })` draws a reference-product card above the user's message, configurable under `customizations.chatbot.productReference` (`show`, `label`, colors, `border`). Messages without `product` are unchanged; the card is restored after a reload.
+
+<!-- END visenze-experiences-web 1.0.45 -->
 
 ## [1.0.44](https://github.com/visenze/visenze-experiences-web/compare/1.0.43...1.0.44)
 

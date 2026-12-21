@@ -363,7 +363,7 @@ visenzeWidget.sendChatMessage('Tell me about this Men\'s Brown Regular Fit Stamp
 ```
 
 The card survives a page reload when chat persistence is on. Customize it under `customizations.chatbot.productReference`
-(all fields optional; supported by `shopping-assistant`, `embedded-shopping-assistant`, `ai-search-launcher` and `ai-assistant`):
+(all fields optional; supported by `shopping-assistant` and `ai-assistant`, the widgets that implement `sendChatMessage`):
 
 ```ts
 customizations: {

@@ -2239,10 +2239,10 @@ export interface WidgetConfig {
       /**
        * The "reference product" card drawn above a user message that was sent with product details, i.e.
        * `sendChatMessage(message, { pid, product: { title, imageUrl } })`. Messages sent without `product`
-       * never show a card, so this only matters to pages that pass it. Supported by every widget using the
-       * common chat module (shopping-assistant, embedded-shopping-assistant, ai-search-launcher, ai_assistant).
+       * never show a card, so this only matters to pages that pass it. Supported by the widgets that implement
+       * `sendChatMessage`: shopping-assistant and ai_assistant.
        *
-       * @since 1.0.44
+       * @since 1.0.45
        */
       productReference?: Partial<ColoredInterface> & {
         /**
