@@ -2,7 +2,7 @@ import { cn } from '@heroui/theme';
 import { type CSSProperties, type FC, Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import BotIcon from './BotIcon';
-import ChatRow from './ChatRow';
+import ChatRow, { type ProductReferenceDisplay } from './ChatRow';
 import { PRODUCT_IMAGE_MAX_HEIGHT_CLASS, USER_SCROLL_IDLE_MS } from './constants';
 import { processMessageForDisplay, resolveLinkOptions } from './message-formatting';
 import ProductGrid from './ProductGrid';
@@ -347,6 +347,27 @@ const ChatWindow: FC<ChatWindowProps> = ({
     };
   }, [customizations.chatbot?.errorMessage, darkMode]);
 
+  const productReferenceDisplay = useMemo((): ProductReferenceDisplay => {
+    const reference = customizations.chatbot?.productReference;
+    const backgroundColor = darkMode ? reference?.backgroundColorDark : reference?.backgroundColor;
+    const color = darkMode ? reference?.fontColorDark : reference?.fontColor;
+    const border = reference?.border;
+    return {
+      show: reference?.show !== false,
+      label: reference?.label,
+      style: {
+        ...(backgroundColor ? { backgroundColor } : {}),
+        ...(color ? { color } : {}),
+        ...(border ? {
+          borderWidth: `${border.width}px`,
+          borderStyle: 'solid',
+          borderColor: darkMode ? border.colorDark : border.color,
+          ...(border.radius !== undefined ? { borderRadius: `${border.radius}px` } : {}),
+        } : {}),
+      },
+    };
+  }, [customizations.chatbot?.productReference, darkMode]);
+
   const getAccessibleStatus = (): string => {
     if (isWaiting) {
       return intl.formatMessage({ id: 'a11yAssistantThinking' });
@@ -415,6 +436,7 @@ const ChatWindow: FC<ChatWindowProps> = ({
                 productScroller={productScroller}
                 linkOptions={linkOptions}
                 errorBubbleStyle={errorBubbleStyle}
+                productReferenceDisplay={productReferenceDisplay}
               />
             );
           })}

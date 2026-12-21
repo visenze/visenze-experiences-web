@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Chat widgets: `sendChatMessage(message, { pid, product: { title, imageUrl, label? } })` draws a reference-product card above the user's message, configurable under `customizations.chatbot.productReference` (`show`, `label`, colors, `border`). Messages without `product` are unchanged; the card is restored after a reload.
 
 ### Fixed
 

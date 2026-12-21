@@ -374,6 +374,8 @@ export interface WidgetClient {
   forceErrorState: (errorState: WidgetErrorState, errorMessage?: string) => void;
   /**
    * Sends a chat message; applicable only for widget types that have chatbox-like interface.
+   * Passing `{ pid, product: { title, imageUrl } }` as `image` also draws a reference-product card above
+   * the message (see `customizations.chatbot.productReference`); `product` is optional and never sent to the backend.
    *
    * @since 1.0.14
    */
@@ -2231,6 +2233,29 @@ export interface WidgetConfig {
          * Border around the error message bubble. Defaults to the normal message bubble border.
          *
          * @since 1.0.42
+         */
+        border?: Border;
+      };
+      /**
+       * The "reference product" card drawn above a user message that was sent with product details, i.e.
+       * `sendChatMessage(message, { pid, product: { title, imageUrl } })`. Messages sent without `product`
+       * never show a card, so this only matters to pages that pass it. Supported by every widget using the
+       * common chat module (shopping-assistant, embedded-shopping-assistant, ai-search-launcher, ai_assistant).
+       *
+       * @since 1.0.44
+       */
+      productReference?: Partial<ColoredInterface> & {
+        /**
+         * Set to `false` to never draw the card (the message is still sent with its pid). Defaults to `true`.
+         */
+        show?: boolean;
+        /**
+         * Label before the product title. Defaults to the `productReferenceLabel` text ("About:"), which
+         * can also be changed through `localization.text`. A per-message `product.label` wins over both.
+         */
+        label?: string;
+        /**
+         * Border around the card. Defaults to none.
          */
         border?: Border;
       };

@@ -11,7 +11,7 @@ import {
 import { useVoiceReply, type VoiceStatus } from '../../assistant';
 import { getManualEndpoint, resolveBaseEndpoint } from '../../client/endpoint';
 import { WidgetDataContext } from '../../types/contexts';
-import { isPid, type SearchImageOrPid } from '../../types/image';
+import { isPid, type ProductReference, type SearchImageOrPid } from '../../types/image';
 import type { ProcessedProduct } from '../../types/product';
 import { getChatSessionStore } from './session/chat-session-registry';
 
@@ -27,6 +27,8 @@ export interface Chat {
   messages: string[];
   products?: ProcessedProduct[];
   image?: SearchImageOrPid;
+  // User messages only: the product the message is about, drawn as a card above the text (see `Pid.product`).
+  productReference?: ProductReference;
   // Set on the 'bot' message shown in place of a failed reply (styled by chatbot.errorMessage).
   error?: ChatErrorKind;
 }

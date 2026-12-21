@@ -224,6 +224,24 @@ describe('ai-assistant EntryHost: widgetClient triggers', () => {
     expect(lastRequestParams().get('q')).toBe('hello there');
   });
 
+  it('sendChatMessage with product details draws the reference card above the message and sends only the pid', async () => {
+    const ctx = makeClient();
+    renderHost(ctx, 'basic');
+    renderHost(ctx, 'prompt-box');
+    await act(async () => {
+      ctx.widgetClient.sendChatMessage('Tell me about this coat', {
+        pid: 'coat-1',
+        product: { title: 'Brown Winter Coat', imageUrl: 'https://example.com/coat.jpg' },
+      });
+    });
+    const card = within(drawer()).getByTestId('wigmix-product-reference');
+    expect(card.textContent).toContain('About:');
+    expect(card.textContent).toContain('Brown Winter Coat');
+    expect(card.parentElement?.textContent).toContain('Tell me about this coat');
+    expect(lastRequestParams().get('pid')).toBe('coat-1');
+    expect(lastRequestParams().toString()).not.toContain('Winter');
+  });
+
   it('openWithMessage opens the shared drawer with the given message and next steps', async () => {
     const ctx = makeClient();
     renderHost(ctx, 'basic');

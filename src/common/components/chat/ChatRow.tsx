@@ -29,6 +29,14 @@ interface ChatRowProps {
   linkOptions: LinkOptions;
   // Applied to a failed-reply message's bubble (chat.error), on top of the normal bubble style.
   errorBubbleStyle?: CSSProperties;
+  // Appearance of the reference-product card (customizations.chatbot.productReference). Unset means defaults.
+  productReferenceDisplay?: ProductReferenceDisplay;
+}
+
+export interface ProductReferenceDisplay {
+  show: boolean;
+  label?: string;
+  style?: CSSProperties;
 }
 
 const getFile = (image: SearchImageOrPid | undefined): string => {
@@ -52,7 +60,7 @@ const getFile = (image: SearchImageOrPid | undefined): string => {
 const ChatRow: FC<ChatRowProps> = ({
   chat, focusedProductId, streamingRequestId, wishlistPids, setIsInWishlist, pwPrefix,
   productDisplayMode, activeRequestId, onSelectTurn, productGridClasses, productGridCssConfig,
-  imageClasses, productScroller, linkOptions, errorBubbleStyle,
+  imageClasses, productScroller, linkOptions, errorBubbleStyle, productReferenceDisplay,
 }) => {
   const intl = useIntl();
   const onChatLinkClick = useChatLinkClick();
@@ -86,6 +94,30 @@ const ChatRow: FC<ChatRowProps> = ({
             className='mb-2 min-w-0 break-words bg-sky-900 dark:bg-sky-100 p-2 text-sm text-white dark:text-neutral-800
               rounded-lg border border-neutral-100 dark:border-neutral-800'
           >
+            {cidx === 0 && chat.productReference && productReferenceDisplay?.show !== false && (
+              <div
+                className='mb-2 flex min-w-0 items-center gap-2 rounded-md bg-white/15 p-1.5 dark:bg-black/10'
+                style={productReferenceDisplay?.style}
+                data-testid='wigmix-product-reference'
+              >
+                {chat.productReference.imageUrl && (
+                  <img
+                    src={chat.productReference.imageUrl}
+                    alt=''
+                    loading='lazy'
+                    className='size-10 shrink-0 rounded object-cover'
+                  />
+                )}
+                <span className='min-w-0 text-xs leading-snug'>
+                  <span className='font-semibold'>
+                    {chat.productReference.label
+                      || productReferenceDisplay?.label
+                      || intl.formatMessage({ id: 'productReferenceLabel', defaultMessage: 'About:' })}
+                  </span>
+                  {chat.productReference.title && <span className='line-clamp-2 break-words'> {chat.productReference.title}</span>}
+                </span>
+              </div>
+            )}
             {message}
           </div>
           <div className='size-8 rounded-full flex items-center justify-center flex-shrink-0

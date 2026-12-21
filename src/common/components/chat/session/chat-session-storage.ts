@@ -1,3 +1,4 @@
+import type { ProductReference } from '../../../types/image';
 import type { Chat } from '../use-chat';
 
 const CHAT_ID_STORAGE_PREFIX = 'visenze_shopping_assistant_chat_id_';
@@ -66,6 +67,38 @@ interface StoredInjectedMessages {
 }
 
 export const buildInjectedStorageKey = (chatIdStorageKey: string): string => `${chatIdStorageKey}__injected`;
+
+// Reference-product cards of the user's messages. The backend history has no notion of them, so they are kept
+// here keyed by the request id of the turn they started, and re-attached to the restored user messages.
+export const buildProductReferenceStorageKey = (chatIdStorageKey: string): string => `${chatIdStorageKey}__productrefs`;
+
+interface StoredProductReferences {
+  chatId: string;
+  references: Record<string, ProductReference>;
+}
+
+export const loadProductReferences = (key: string, chatId: string): Record<string, ProductReference> => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      return {};
+    }
+    const stored = JSON.parse(raw) as StoredProductReferences;
+    return stored.chatId === chatId && stored.references && typeof stored.references === 'object' ? stored.references : {};
+  } catch {
+    // Ignore a malformed value: the conversation just restores without its reference cards.
+    return {};
+  }
+};
+
+export const persistProductReferences = (key: string, chatId: string, references: Record<string, ProductReference>): void => {
+  const snapshot: StoredProductReferences = { chatId, references };
+  try {
+    localStorage.setItem(key, JSON.stringify(snapshot));
+  } catch {
+    // Not resumable (see removeStoredItem).
+  }
+};
 
 export const loadInjectedMessages = (key: string, chatId: string): InjectedMessage[] => {
   try {

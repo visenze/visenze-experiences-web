@@ -24,6 +24,7 @@ export const DEFAULT_TEXTS: LanguagePack = {
     a11ySendMessage: 'Send message',
     a11yScrollProductsPrev: 'Previous products',
     a11yScrollProductsNext: 'Next products',
+    productReferenceLabel: 'About:',
     a11yScrollToLatestMessage: 'Scroll to latest message',
     a11yCameraDrawer: 'Camera',
     a11yChatInput: 'Type your message to the shopping assistant',

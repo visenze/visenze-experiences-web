@@ -47,6 +47,27 @@
       <p>An AI overview of <code>data-query</code> with its own separate conversation. "See Results" opens its own full-screen chat.</p>
       <div class="ai-assistant-widget embedded-demo" data-entry="embedded" data-query="red running shoes"></div>
     </section>
+
+    <section>
+      <h2>message about a product</h2>
+      <p>
+        Sends a message with a product ID and product details, so the chat shows a reference-product card above it
+        (<code>window.widget.sendChatMessage(message, { pid, product })</code>). Configure the card under
+        <code>customizations.chatbot.productReference</code>.
+      </p>
+      <button type="button" id="ask-about-product">Ask about this coat</button>
+    </section>
   </div>
+  <script>
+    document.getElementById('ask-about-product').addEventListener('click', function () {
+      window.widget.sendChatMessage('Tell me about this Men\'s Brown Regular Fit Stamped Winter Coat.', {
+        pid: '10625003',
+        product: {
+          title: 'Men\'s Brown Regular Fit Stamped Winter Coat',
+          imageUrl: 'https://placehold.co/80x80',
+        },
+      });
+    });
+  </script>
 </body>
 </html>
