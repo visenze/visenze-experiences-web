@@ -1,4 +1,4 @@
-import { addTextsFrom, DEFAULT_CUSTOMIZATIONS, DEFAULT_TEXTS, withEnglishFallback } from './default-config';
+import { addTextsFrom, DEFAULT_CUSTOMIZATIONS, DEFAULT_TEXTS, WIDGET_TEXTS, withEnglishFallback } from './default-config';
 import { DEFAULT_CUSTOMIZATIONS as AI_SEARCH_LAUNCHER_CUSTOMIZATIONS } from '../ai-search-launcher/default-config';
 import { DEFAULT_CUSTOMIZATIONS as ESA_CUSTOMIZATIONS, DEFAULT_TEXTS as ESA_TEXTS } from '../embedded-shopping-assistant/default-config';
 import { DEFAULT_TEXTS as SHOPPING_ASSISTANT_TEXTS } from '../shopping-assistant/default-config';
@@ -35,6 +35,13 @@ describe('ai-assistant DEFAULT_TEXTS', () => {
 });
 
 describe('ai-assistant DEFAULT_TEXTS: the embedded entry\'s texts', () => {
+  // default-config.ts keeps only the embedded texts this widget uses (EMBEDDED_ENTRY_TEXTS) instead of bundling all of
+  // embedded-shopping-assistant's. When this fails, a text changed in one of the widgets: update EMBEDDED_ENTRY_TEXTS
+  // to the values shown in the diff.
+  it('is exactly what adding embedded-shopping-assistant\'s full texts gives', () => {
+    expect(DEFAULT_TEXTS).toEqual(withEnglishFallback(addTextsFrom(WIDGET_TEXTS, ESA_TEXTS)));
+  });
+
   it('adds the ids only embedded-shopping-assistant defines, with that widget\'s translation in every locale', () => {
     Object.keys(ESA_TEXTS).forEach((locale) => {
       Object.keys(ESA_TEXTS[locale]).forEach((id) => expect(DEFAULT_TEXTS[locale][id]).toBeDefined());

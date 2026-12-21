@@ -1,8 +1,5 @@
 import { DEFAULT_CUSTOMIZATIONS as AI_SEARCH_LAUNCHER_CUSTOMIZATIONS } from '../ai-search-launcher/default-config';
-import {
-  DEFAULT_CUSTOMIZATIONS as ESA_DEFAULT_CUSTOMIZATIONS,
-  DEFAULT_TEXTS as ESA_TEXTS,
-} from '../embedded-shopping-assistant/default-config';
+import { DEFAULT_CUSTOMIZATIONS as ESA_DEFAULT_CUSTOMIZATIONS } from '../embedded-shopping-assistant/default-config';
 import {
   DEFAULT_CUSTOMIZATIONS as SHOPPING_ASSISTANT_CUSTOMIZATIONS,
   DEFAULT_TEXTS as SHOPPING_ASSISTANT_TEXTS,
@@ -109,7 +106,7 @@ export const withEnglishFallback = (packs: LanguagePack): LanguagePack => {
   return Object.fromEntries(Object.entries(packs).map(([locale, texts]) => [locale, { ...english, ...texts }]));
 };
 
-const WIDGET_TEXTS: LanguagePack = mergeLanguagePacks(SHOPPING_ASSISTANT_TEXTS, LAUNCHER_TEXTS, PROMPT_BOX_TEXTS);
+export const WIDGET_TEXTS: LanguagePack = mergeLanguagePacks(SHOPPING_ASSISTANT_TEXTS, LAUNCHER_TEXTS, PROMPT_BOX_TEXTS);
 
 // Adds another widget's texts to `widgetTexts`, never replacing an id a locale already defines. For an id the
 // widget defines in English only, the other widget's translation is taken only when both widgets' English
@@ -126,11 +123,122 @@ export const addTextsFrom = (widgetTexts: LanguagePack, otherTexts: LanguagePack
   return mergeLanguagePacks(widgetTexts, additions);
 };
 
-// The embedded entry's texts come from embedded-shopping-assistant, with its translations: the ids this
-// widget lacks (seeResults, noQueryProvided, aiOverviewLabel) and the translations of the English-only ids
-// both widgets word the same (a11yCloseFullScreen, a11yEnableMute, a11yToggleMute, gettingOverview,
-// findingProducts), which the other entries then show too.
-export const DEFAULT_TEXTS: LanguagePack = withEnglishFallback(addTextsFrom(WIDGET_TEXTS, ESA_TEXTS));
+// The embedded entry's texts, i.e. what addTextsFrom(WIDGET_TEXTS, <embedded-shopping-assistant's DEFAULT_TEXTS>) adds:
+// the ids this widget lacks (seeResults, noQueryProvided, aiOverviewLabel) and the translations of the English-only ids
+// both widgets word the same (a11yCloseFullScreen, a11yEnableMute, a11yToggleMute, gettingOverview, findingProducts),
+// which the other entries then show too.
+// Copied here instead of importing embedded-shopping-assistant's DEFAULT_TEXTS, which would bundle all of its texts in
+// 11 languages (~2.6 KB gzip) only for these. default-config.spec.ts checks that the result is still exactly what
+// addTextsFrom gives with that widget's full texts, and fails (naming the text) when either widget's texts change.
+const EMBEDDED_ENTRY_TEXTS: LanguagePack = {
+  en: {
+    seeResults: 'See Results',
+    noQueryProvided: 'No search query provided.',
+    aiOverviewLabel: 'AI Overview',
+  },
+  es: {
+    seeResults: 'Ver resultados',
+    noQueryProvided: 'No se proporcionó ninguna consulta de búsqueda.',
+    gettingOverview: 'Pensando...',
+    findingProducts: 'Buscando productos...',
+    aiOverviewLabel: 'Resumen de IA',
+    a11yCloseFullScreen: 'Cerrar pantalla completa',
+    a11yEnableMute: 'Activar salida de voz',
+    a11yToggleMute: 'Silenciar salida de voz',
+  },
+  fr: {
+    seeResults: 'Voir les résultats',
+    noQueryProvided: 'Aucune requête de recherche fournie.',
+    gettingOverview: 'Réflexion en cours...',
+    findingProducts: 'Recherche de produits...',
+    aiOverviewLabel: 'Aperçu IA',
+    a11yCloseFullScreen: 'Fermer le plein écran',
+    a11yEnableMute: 'Réactiver la sortie vocale',
+    a11yToggleMute: 'Couper la sortie vocale',
+  },
+  pt: {
+    seeResults: 'Ver resultados',
+    noQueryProvided: 'Nenhuma consulta de pesquisa fornecida.',
+    gettingOverview: 'Pensando...',
+    findingProducts: 'Encontrando produtos...',
+    aiOverviewLabel: 'Visão geral de IA',
+    a11yCloseFullScreen: 'Fechar tela cheia',
+    a11yEnableMute: 'Ativar saída de voz',
+    a11yToggleMute: 'Silenciar saída de voz',
+  },
+  de: {
+    seeResults: 'Ergebnisse anzeigen',
+    noQueryProvided: 'Keine Suchanfrage angegeben.',
+    gettingOverview: 'Denke nach...',
+    findingProducts: 'Produkte werden gesucht...',
+    aiOverviewLabel: 'KI-Übersicht',
+    a11yCloseFullScreen: 'Vollbild schließen',
+    a11yEnableMute: 'Sprachausgabe aktivieren',
+    a11yToggleMute: 'Sprachausgabe stummschalten',
+  },
+  it: {
+    seeResults: 'Vedi risultati',
+    noQueryProvided: 'Nessuna query di ricerca fornita.',
+    gettingOverview: 'Sto pensando...',
+    findingProducts: 'Ricerca dei prodotti...',
+    aiOverviewLabel: 'Panoramica IA',
+    a11yCloseFullScreen: 'Chiudi schermo intero',
+    a11yEnableMute: 'Riattiva l\'uscita vocale',
+    a11yToggleMute: 'Disattiva l\'uscita vocale',
+  },
+  pl: {
+    seeResults: 'Zobacz wyniki',
+    noQueryProvided: 'Nie podano zapytania wyszukiwania.',
+    gettingOverview: 'Myślę...',
+    findingProducts: 'Wyszukiwanie produktów...',
+    aiOverviewLabel: 'Podsumowanie AI',
+    a11yCloseFullScreen: 'Zamknij pełny ekran',
+    a11yEnableMute: 'Włącz dźwięk głosowy',
+    a11yToggleMute: 'Wycisz dźwięk głosowy',
+  },
+  ko: {
+    seeResults: '결과 보기',
+    noQueryProvided: '검색어가 제공되지 않았습니다.',
+    gettingOverview: '생각 중...',
+    findingProducts: '상품 찾는 중...',
+    aiOverviewLabel: 'AI 요약',
+    a11yCloseFullScreen: '전체 화면 닫기',
+    a11yEnableMute: '음성 출력 켜기',
+    a11yToggleMute: '음성 출력 음소거',
+  },
+  ja: {
+    seeResults: '結果を見る',
+    noQueryProvided: '検索クエリが指定されていません。',
+    gettingOverview: '考え中...',
+    findingProducts: '商品を検索中...',
+    aiOverviewLabel: 'AI概要',
+    a11yCloseFullScreen: 'フルスクリーンを閉じる',
+    a11yEnableMute: '音声出力をオンにする',
+    a11yToggleMute: '音声出力をミュート',
+  },
+  th: {
+    seeResults: 'ดูผลลัพธ์',
+    noQueryProvided: 'ไม่มีการระบุคำค้นหา',
+    gettingOverview: 'กำลังคิด...',
+    findingProducts: 'กำลังค้นหาสินค้า...',
+    aiOverviewLabel: 'ภาพรวมจาก AI',
+    a11yCloseFullScreen: 'ปิดเต็มหน้าจอ',
+    a11yEnableMute: 'เปิดเสียงพูด',
+    a11yToggleMute: 'ปิดเสียงพูด',
+  },
+  zh: {
+    seeResults: '查看结果',
+    noQueryProvided: '未提供搜索查询。',
+    gettingOverview: '正在思考...',
+    findingProducts: '正在查找商品...',
+    aiOverviewLabel: 'AI概览',
+    a11yCloseFullScreen: '关闭全屏',
+    a11yEnableMute: '取消静音语音输出',
+    a11yToggleMute: '静音语音输出',
+  },
+};
+
+export const DEFAULT_TEXTS: LanguagePack = withEnglishFallback(mergeLanguagePacks(WIDGET_TEXTS, EMBEDDED_ENTRY_TEXTS));
 
 // Reuses embedded-shopping-assistant's fully-populated customizations (product card, buttons,
 // generalLayout colors, chat defaults) so the prompt box and the chat drawer look the same as that

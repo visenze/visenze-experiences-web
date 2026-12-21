@@ -30,6 +30,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chore
 
+## [1.0.44](https://github.com/visenze/visenze-experiences-web/compare/1.0.43...1.0.44)
+
+<!-- BEGIN visenze-experiences-web 1.0.44 -->
+
+### Changed
+
+- ai_assistant, shopping_assistant, embedded_shopping_assistant, ai_search_launcher: Smaller bundles. These widgets are built with lighter replacements for some libraries (webpack aliases in `webpack.lite.js`); widget code, behaviour and the integration snippet are unchanged, and other widgets are not affected. Each replacement can be turned off at build time (e.g. `use_react=true`).
+  - Preact (`preact/compat`) instead of React: about 35 KB gzip per widget.
+  - `src/common/locales/intl-lite.tsx` instead of react-intl: about 16 KB gzip. Custom texts are formatted like react-intl, including ICU plural / select / number / date arguments; number / date skeletons (e.g. `::currency/EUR`) are shown as written.
+  - `src/common/components/heroui-lite/` instead of HeroUI's `Input` / `Textarea`, without React Aria: about 22 KB gzip.
+  - `src/common/components/dropzone-lite.ts` instead of react-dropzone: about 15 KB gzip.
+  - A build shim leaves out the copy of React bundled inside `@heroui/shared-utils`: about 2.6 KB gzip.
+  - `src/common/components/hooks/react-responsive-lite.ts` instead of react-responsive: about 1.7 KB gzip.
+- ai_assistant: Bundles only the embedded entry's texts instead of all of embedded_shopping_assistant's texts. Saves about 1.6 KB gzip.
+
+### Fixed
+
+- ai_assistant, shopping_assistant, embedded_shopping_assistant, ai_search_launcher: A typed reply sometimes showed twice (the finished message plus the still-visible "typing" bubble) until the next message was sent. It happened when the reply stream ended before the typing reveal had caught up; the reply is now committed once the reveal finishes.
+- ai_assistant, shopping_assistant, embedded_shopping_assistant, ai_search_launcher: Scrolling the chat while a reply was loading could scroll the whole chat window out of view, as the loading row's hidden screen-reader text was positioned outside the message list. It now stays inside the list.
+- ai_assistant, shopping_assistant, embedded_shopping_assistant, ai_search_launcher: With a Japanese, Chinese or Korean input method, pressing Enter to confirm the typed characters sent the half-written message. Enter now only sends once the characters are confirmed.
+- shopping_assistant: Clicking the new-chat button several times within ~4 seconds added the opening greeting once per click. Each click now cancels the previous click's pending greeting, and so does `openWithMessage`, so only one greeting shows.
+
+<!-- END visenze-experiences-web 1.0.44 -->
+
 ## [1.0.43](https://github.com/visenze/visenze-experiences-web/compare/1.0.42...1.0.43)
 
 <!-- BEGIN visenze-experiences-web 1.0.43 -->

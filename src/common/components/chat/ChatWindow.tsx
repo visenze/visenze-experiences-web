@@ -374,8 +374,10 @@ const ChatWindow: FC<ChatWindowProps> = ({
         <div className='sr-only' role='status' aria-live='polite' aria-atomic='true'>
           {getAccessibleStatus()}
         </div>
+        {/* `relative` keeps absolutely-positioned descendants (e.g. the loading row's sr-only "thinking" text) inside this
+            scroll area; without it they are positioned against the modal, stretch it, and let it scroll the chat away. */}
         <div role='log'
-             className='overflow-y-auto h-full px-4 my-4 space-y-3'
+             className='relative overflow-y-auto h-full px-4 my-4 space-y-3'
              aria-label={intl.formatMessage({ id: 'a11yChatMessages' })}
              ref={messageScrollRef}
              onScroll={handleScroll}

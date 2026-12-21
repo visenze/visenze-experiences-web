@@ -3,6 +3,7 @@ const HtmlWebpackPlugin = require('html-webpack-plugin');
 const { HotModuleReplacementPlugin } = require('webpack');
 const { env } = require('process');
 const getWebpackModule = require('./webpack.util');
+const { getLiteAliases, withLiteRules } = require('./webpack.lite');
 
 module.exports = () => {
 	const dir = env.widget_dir;
@@ -18,7 +19,7 @@ module.exports = () => {
 			publicPath: '/',
 		},
 		mode: 'development',
-		module: getWebpackModule(packageName, version),
+		module: withLiteRules(getWebpackModule(packageName, version), dir),
 		plugins: [
 			new HtmlWebpackPlugin({
 				template: path.resolve(directory, 'index.html'),
@@ -27,6 +28,7 @@ module.exports = () => {
 		],
 		resolve: {
 			extensions: ['.js', '.ts', '.tsx', '.jsx', '.css', '.scss'],
+			alias: getLiteAliases(dir),
 		},
 	};
 };

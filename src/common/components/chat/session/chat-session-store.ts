@@ -456,9 +456,13 @@ export class ChatSessionStore {
     return optionsProducts;
   }
 
+  // `voice` is the bridge of the hook that streamed this reply. A deferred commit passes the one captured when it was
+  // deferred: the hook runs it from an effect, and on that render use-chat's attach effect has just been cleaned up
+  // (React and Preact run every effect cleanup before any effect), so `this.voice` is the no-op NULL_VOICE_BRIDGE and
+  // the streamed reply bubble would never be cleared, showing the reply twice until the next message.
   private commitResponse({
     chatId: responseChatId, requestId, text, products, userMessage, suggestions: newSuggestions, addToCartOptionsProducts,
-  }: CompletedResponse): void {
+  }: CompletedResponse, voice: VoiceBridge = this.voice): void {
     if (products.length) {
       const requestMetadata = {
         queryId: requestId,
@@ -538,7 +542,7 @@ export class ChatSessionStore {
     }
     this.setState({ streamingProducts: [] });
     this.setState({ streamingRequestId: '' });
-    this.voice.resetReplyState();
+    voice.resetReplyState();
     this.setState({ allowUserInput: true });
     // Suggestion chips are only ever set here, once the full response is committed — never
     // mid-stream — so they can't flash on screen before the response they belong to is visible.
@@ -750,6 +754,8 @@ export class ChatSessionStore {
           }
         },
         onclose: () => {
+          // The hook streaming this reply; a deferred commit must clear that hook's bubble (see commitResponse).
+          const replyVoice = this.voice;
           const currentText = tokens.join('');
           const finalText = stripTokensForDisplay(currentText).trim();
           const finalProducts = resolveProducts(currentText, products);
@@ -769,15 +775,15 @@ export class ChatSessionStore {
             sentences.forEach(({ chunk, revealTarget, productId }) => {
               this.voice.speak(chunk, revealTarget, productId);
             });
-            if (this.voice.hasPendingSpeech()) {
-              this.voice.deferCommit(() => this.commitResponse(completedResponse));
+            if (replyVoice.hasPendingSpeech()) {
+              replyVoice.deferCommit(() => this.commitResponse(completedResponse, replyVoice));
             } else {
               this.setState({ isWaiting: false });
               this.voice.forceRevealTypewriter(finalText);
               this.commitResponse(completedResponse);
             }
-          } else if (finalText && this.voice.getTypewriterLength() < finalText.length) {
-            this.voice.deferCommit(() => this.commitResponse(completedResponse));
+          } else if (finalText && replyVoice.getTypewriterLength() < finalText.length) {
+            replyVoice.deferCommit(() => this.commitResponse(completedResponse, replyVoice));
           } else {
             this.commitResponse(completedResponse);
           }

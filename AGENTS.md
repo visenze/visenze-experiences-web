@@ -14,6 +14,7 @@ npm run build:staging      # build all with build=staging
 
 npm test                   # jest (sets unit_test=true); runs all *.spec.ts(x)
 npm run test:watch         # jest --watch
+npm run test:lite          # the chatbot widgets' specs with Preact + lite libraries (jest.lite.config.js)
 npx jest path/to/file.spec.tsx              # run a single test file
 npx jest -t "test name substring"           # run tests matching a name
 
@@ -62,6 +63,20 @@ Multisearch-based widgets can route to the regular multisearch, complementary, o
 
 ### Style isolation (important)
 Styles are injected into a per-widget Shadow DOM, not the page. `webpack.util.js` defines a custom `style-loader` insert function that creates `<div id="vi_template__<widget>">` with an open shadow root and appends styles as `vi_style__<widget>__<version>`. CSS Modules use the `vi_[name]__[local]` / `vi_[name]__[local]` naming. When touching styling/build, preserve this isolation scheme.
+
+### Lighter libraries for the chatbot widgets (bundle size)
+`ai-assistant`, `shopping-assistant`, `embedded-shopping-assistant` and `ai-search-launcher` are built with lighter replacements for five libraries (plus one HeroUI build fix); all other widgets are unchanged. The code is unchanged too and still imports `react` / `react-dom` / `react-intl` / `react-dropzone` / `react-responsive` / `@heroui/input` / `@heroui/system`: `webpack.lite.js` (`LITE_WIDGETS`, `getLiteAliases`) aliases those imports in both `webpack.config.js` and `webpack.dev.js`.
+- **Preact** (`preact/compat`) instead of React: ~35 KB gzip. `use_react=true` builds with React instead (`export use_react=true && npm run start:ai-assistant`).
+- **`src/common/locales/intl-lite.tsx`** instead of react-intl: ~16 KB gzip. Same `IntlProvider` / `useIntl().formatMessage` API, `{name}` arguments plus ICU plural / selectordinal / select / number / date / time (formatted with the browser's `Intl`; no number / date skeletons, no rich text); `intl-lite.spec.tsx` checks its output against react-intl for every widget text and for ICU messages in every widget language. Only use those two react-intl APIs in code these widgets share. `use_react_intl=true` builds with react-intl instead.
+- **`src/common/components/dropzone-lite.ts`** instead of react-dropzone: ~15 KB gzip. Same `useDropzone({ accept, onDrop, disabled })` / `getRootProps` / `getInputProps` API that `FileDropzone` uses; `dropzone-lite.spec.tsx` runs the same behaviour tests against both. Only use those options in `FileDropzone`. `use_react_dropzone=true` builds with react-dropzone instead.
+- **`src/common/components/heroui-lite/`** instead of `@heroui/input` and `@heroui/system`, which drops React Aria: ~22 KB gzip. Same `Input` / `Textarea` (`value`, `placeholder`, `onChange`, `onKeyDown`, `startContent` / `endContent`, `size` 'md' | 'lg', `classNames`, `minRows` / `maxRows`) and `HeroUIProvider`, rendering HeroUI's DOM, `data-slot`s and classes; `input.spec.tsx` compares both. No `label` / `description` / `errorMessage` / `isClearable` / validation: use only those props in code these widgets share. `tailwind.config.js` skips HeroUI's input styles for these widgets and scans `heroui-lite/` only for them. `use_heroui_input=true` builds with HeroUI's instead.
+- **`src/common/components/hooks/react-responsive-lite.ts`** instead of react-responsive: ~1.7 KB gzip. Same `useMediaQuery` for `minWidth` / `maxWidth` / `query` (what `use-breakpoint.ts` passes; the config's `ViewportWidth` only allows the two widths) and a `Context` for a fixed `width`, as the widget specs use; `react-responsive-lite.spec.tsx` runs the same tests against both. `use_react_responsive=true` builds with react-responsive instead.
+- **`src/common/build-shims/heroui-shared-utils.ts`** for HeroUI packages' own imports of `@heroui/shared-utils` (a rule from `getLiteRules` / `withLiteRules`, not a global alias): @heroui/shared-utils 2.1.3 bundles a copy of React inside itself, which the shim leaves out: ~2.6 KB gzip. Same exports (`heroui-shared-utils.spec.ts` compares them with the package). `use_heroui_shared_utils=true` skips it.
+
+`npm test` runs every spec with React, react-intl, react-dropzone, react-responsive and HeroUI. `npm run test:lite` (`jest.lite.config.js`, also in CI) runs the four widgets' own specs again the way they ship: with the `webpack.lite.js` aliases. Its `jest-setup.lite.ts` only makes the test tools behave under Preact as under React (`act` settling promises, `fireEvent.change` also firing `input`, no clicks on disabled controls, effects on a microtask). Preact differences to keep in mind in code these widgets use:
+- HeroUI / React Aria re-wrap keyboard events, and under Preact the copy loses `key` / `code` / `shiftKey`: read them from `e.nativeEvent` in `onKeyDown` handlers on HeroUI inputs.
+- A `ref` on a function component that does not forward it gets the component object (React gives `null`): test mocks of ref-taking components must use `forwardRef`.
+- `useId()` is only unique within one root (every root starts at `P0-0`; React's ids are unique page-wide): never use it as a key outside the DOM, e.g. for a session or store.
 
 ### Shared code (`src/common/`)
 - `wigmix-core.ts` — the canonical type module. `WidgetType` enum (source of truth for all widget types), `WidgetConfig` (heavily JSDoc'd config schema), `WidgetClient`, `RecursivePartial<T>`, color/font/border types.
